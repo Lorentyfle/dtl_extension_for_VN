@@ -37,7 +37,17 @@ let customEventNames = [];
  */
 function parseCustomEventScript(text, resPath) {
   if (!/^\s*extends\s+DialogicEvent\b/m.test(text)) { return null; }
-  const shortcode = (text.match(/func\s+get_shortcode\s*\([^)]*\)[^:\n]*:\s*(?:#[^\n]*)?\n\s*return\s+["']([A-Za-z_][A-Za-z0-9_]*)["']/) || [])[1];
+  const shortcodeName = (text.match(/func\s+get_shortcode\s*\([^)]*\)[^:\n]*:\s*(?:#[^\n]*)?\n\s*return\s+["']([A-Za-z_][A-Za-z0-9_]*)["']/) || [])[1];
+  // 2.4.0: an event can describe its own line in its documentation
+  // (`## @dtl_line id_audio {channel} {id} [options]`, `## @dtl_role id id`,
+  // `## @dtl_values channel dialogic.audio_channels`): a line event, not a shortcode.
+  const lineSyntax = ((text.match(/^[ \t]*##[ \t]*@dtl_line[ \t]+(.+?)[ \t]*$/m) || [])[1] || '').trim();
+  const lineKeyword = (lineSyntax.match(/^([A-Za-z_][A-Za-z0-9_]*)/) || [])[1];
+  const roles = {};
+  for (const match of text.matchAll(/^[ \t]*##[ \t]*@dtl_role[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/gm)) { roles[match[1]] = match[2]; }
+  const valueSources = {};
+  for (const match of text.matchAll(/^[ \t]*##[ \t]*@dtl_values[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+(\S+)/gm)) { valueSources[match[1]] = match[2]; }
+  const shortcode = lineKeyword || shortcodeName;
   if (!shortcode) { return null; }
   const eventName = (text.match(/\bevent_name\s*=\s*["']([^"'\n]*)["']/) || [])[1] || shortcode;
   const description = (text.match(/\bevent_description\s*=\s*["']([^"'\n]*)["']/) || [])[1] || '';
@@ -77,6 +87,23 @@ function parseCustomEventScript(text, resPath) {
   const firstParameter = Object.keys(variables)[0];
   // The example sets the first parameter to a suggested value, else its default.
   const exampleValue = firstParameter && (values[firstParameter] ? values[firstParameter][0] : (defaults[firstParameter] || '""'));
+  if (lineKeyword) {
+    // A line event: `keyword {part} {part} [options]` (see features/addon-syntax.js).
+    return {
+      entry: {
+        name: lineKeyword,
+        type: 'command',
+        syntax: lineSyntax,
+        description: `${eventName !== lineKeyword ? `${eventName}: ` : ''}${description || 'A custom Dialogic event.'}\n\n_Custom line event, from \`${resPath}\`._`,
+        example: lineSyntax.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\??\}/g, (whole, part) => (values[part] ? values[part][0] : part)).replace(/\s*\[options\]\s*$/, ''),
+        variables,
+        custom: true,
+        line: { syntax: lineSyntax, roles, valueSources, defaults, source: resPath },
+      },
+      values,
+      paths,
+    };
+  }
   return {
     entry: {
       name: shortcode,
@@ -86,6 +113,7 @@ function parseCustomEventScript(text, resPath) {
       example: firstParameter ? `[${shortcode} ${firstParameter}=${exampleValue}]` : `[${shortcode}]`,
       variables,
       custom: true,
+      roles,
     },
     values,
     paths,
@@ -107,7 +135,7 @@ async function refreshCustomEvents(dialogicSection) {
     delete events.DTL_PATH_ATTRIBUTES[name];
   }
   customEventNames = [];
-  if (!state.projectRootUri) { return; }
+  if (!state.projectRootUri) { await require('./addon-syntax').refreshAddonSyntax(); return; }
   const folderMatch = dialogicSection.match(/(?:^|\n)extensions_folder\s*=\s*"([^"]*)"/);
   const folder = (folderMatch ? folderMatch[1] : 'res://addons/dialogic_additions/').replace(/\/?$/, '/');
   for (const resPath of state.cachedResourcePaths) {
@@ -120,6 +148,7 @@ async function refreshCustomEvents(dialogicSection) {
     if (Object.keys(parsed.paths).length > 0) { events.DTL_PATH_ATTRIBUTES[parsed.entry.name] = parsed.paths; }
     customEventNames.push(parsed.entry.name);
   }
+  await require('./addon-syntax').refreshAddonSyntax(); // line events and roles: the scripts' ## @dtl_ tags, then the addons' dtl_syntax.json
   await refreshIds(dialogicSection);   // after the events: ids join their suggestions (path: project.godot's ids_file)
 }
 

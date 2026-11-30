@@ -95,9 +95,24 @@ function createInlineCommentFixes(document, diagnostic) {
   const hash = diagnostic.range.start.character;
   if (text[hash] !== '#') { return []; }
   const indent = text.slice(0, text.length - text.trimStart().length);
-  const action = new vscode.CodeAction('Move the comment to its own line above', vscode.CodeActionKind.QuickFix);
+  const comment = text.slice(hash).trim();
+  const command = text.slice(0, hash).trimEnd();
+  const eol = documentEol(document);
+  let title = 'Move the comment to its own line above';
+  let replacement = `${indent}${comment}${eol}${command}`;
+  if (/^elif\b/.test(text.trimStart())) {
+    // Above an elif, a comment would end the if/elif chain (a comment can't
+    // contain events: event_end_branch.gd find_next_index stops at it): it
+    // goes inside the elif's block instead.
+    const next = line + 1 < document.lineCount ? document.lineAt(line + 1).text : '';
+    const nextIndent = next.slice(0, next.length - next.trimStart().length);
+    const bodyIndent = next.trim() !== '' && nextIndent.length > indent.length ? nextIndent : `${indent}\t`;
+    title = 'Move the comment into the elif block';
+    replacement = `${command}${eol}${bodyIndent}${comment}`;
+  }
+  const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
   action.edit = new vscode.WorkspaceEdit();
-  action.edit.replace(document.uri, new vscode.Range(line, 0, line, text.length), `${indent}${text.slice(hash).trim()}${documentEol(document)}${text.slice(0, hash).trimEnd()}`);
+  action.edit.replace(document.uri, new vscode.Range(line, 0, line, text.length), replacement);
   action.diagnostics = [diagnostic];
   action.isPreferred = true;
   return [action];
@@ -366,7 +381,7 @@ async function provideDiagnosticCodeActions(document, range, context) {
         break;
       case 'unknownId': {
         const customEvents = require('../features/custom-events');
-        const found = customEvents.findIdAt(document, diagnostic);
+        const found = customEvents.findIdAt(document, diagnostic) || require('../features/addon-syntax').findLineEventIdAt(document, diagnostic);
         if (!found) { break; }
         const known = [...(customEvents.cachedIds.get(found.key) || [])];
         const close = createDidYouMeanFixes(document, diagnostic, found.id, known);

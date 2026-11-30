@@ -105,7 +105,8 @@ function findUnclosedBaliseDiagnostics(document) {
  *   project.godot's `directories/dch_directory` (an Error - Dialogic can't
  *   run that event);
  * - a dialogue line whose speaker isn't a known character (a Warning -
- *   Dialogic then shows the whole line, "Name:" included, as narration);
+ *   Dialogic then makes a temporary character of that name, with no
+ *   portrait or colour);
  * - a `(mood)` that the character's `.dch` file doesn't declare.
  * Nothing is reported unless project.godot actually declares a character
  * list, so a timeline opened outside a Godot project stays quiet.
@@ -127,13 +128,15 @@ function findUnknownCharacterDiagnostics(document) {
     if (!match) { continue; }
     const name = syntax.stripCharacterNameQuotes(match[2]);
     if (speakerMatch && syntax.RESERVED_LINE_KEYWORDS.has(name)) { continue; }
+    // Not a text line for Dialogic ("dorian: hi" is a `do`): textReadAsEvent reports it.
+    if (speakerMatch && require('../timeline/dialogic-lines').claimOf(text.trimStart())) { continue; }
     const nameStart = match[1].length;
     if (!knownCharacters.has(name)) {
       problems.pushDiagnostic(diagnostics, commandMatch ? 'unknownCharacter' : 'unknownSpeaker',
         new vscode.Range(line, nameStart, line, nameStart + match[2].length),
         commandMatch
           ? `"${name}" is not a Dialogic character of this project (not in project.godot's directories/dch_directory).`
-          : `"${name}" is not a Dialogic character of this project - Dialogic will show this whole line, "${name}:" included, as narration.`);
+          : `"${name}" is not a Dialogic character of this project - in the game, Dialogic makes a temporary character named "${name}" for this line (Modules/Text/event_text.gd get_or_create_character), with no portrait or colour.`);
       continue;
     }
     const moods = state.cachedCharacterMoods.get(name);

@@ -16,7 +16,11 @@ const autoloads = require('../timeline/autoloads');
  *
  * @type {vscode.SemanticTokensLegend}
  */
-const SEMANTIC_TOKENS_LEGEND = new vscode.SemanticTokensLegend(['class', 'property', 'enum', 'enumMember', 'function']);
+const SEMANTIC_TOKENS_LEGEND = new vscode.SemanticTokensLegend(['class', 'property', 'enum', 'enumMember', 'function',
+  // 2.4.0: the roles of an addon's syntax (features/addon-syntax.js), each
+  // mapped in package.json to the scope the grammar gives the same thing.
+  'dtlCommand', 'dtlKind', 'dtlId', 'dtlCharacter', 'dtlPortrait', 'dtlPath', 'dtlLabel', 'dtlVariable',
+  'dtlString', 'dtlNumber', 'dtlBool', 'dtlOption', 'dtlTag']);
 
 /**
  * Inside `{...}`, the grammar can't tell `{Global.hearts}` (an autoload
@@ -52,10 +56,15 @@ function provideAutoloadSemanticTokens(document) {
       }
     }
   }
+  require('./addon-syntax').pushRoleTokens(document, builder, SEMANTIC_TOKENS_LEGEND.tokenTypes);
   return builder.build();
 }
+
+/** Fired when the tokens of every timeline may have changed (an addon's syntax was re-read). */
+const semanticTokensChanged = new vscode.EventEmitter();
 
 Object.assign(module.exports, {
   SEMANTIC_TOKENS_LEGEND,
   provideAutoloadSemanticTokens,
+  semanticTokensChanged,
 });

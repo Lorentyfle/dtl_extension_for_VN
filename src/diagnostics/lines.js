@@ -52,8 +52,12 @@ function findTextReadAsEventDiagnostics(document) {
 // the value "1 # note", `if {a}: # note` keeps its ":" in the condition.
 // In text, "#" is just shown, which is fine.
 
-/** The events whose line a mid-line "#" breaks. */
-const COMMAND_EVENTS = new Set(['set', 'setting', 'do', 'join', 'leave', 'update', 'audio', 'if', 'elif', 'else', 'jump', 'label']);
+/**
+ * The events whose line a mid-line "#" breaks. Not `else` (everything after
+ * it is ignored: event_condition.gd:83-85) and not `label` (a "#" is part of
+ * the label's name: event_label.gd:62).
+ */
+const COMMAND_EVENTS = new Set(['set', 'setting', 'do', 'join', 'leave', 'update', 'audio', 'if', 'elif', 'jump']);
 
 /**
  * Where a comment-looking "#" starts on a command line: outside quotes,
@@ -64,11 +68,11 @@ const COMMAND_EVENTS = new Set(['set', 'setting', 'do', 'join', 'leave', 'update
  * @returns {number} the index of "#", or -1
  */
 function findInlineHash(text, from) {
-  let quote = false;
+  let quote = '';
   let depth = 0;
   for (let index = from; index < text.length; index++) {
     const char = text[index];
-    if (char === '"' && text[index - 1] !== '\\') { quote = !quote; continue; }
+    if ((char === '"' || char === "'") && text[index - 1] !== '\\' && (!quote || quote === char)) { quote = quote ? '' : char; continue; }
     if (quote) { continue; }
     if (char === '{' || char === '[' || char === '(') { depth++; continue; }
     if (char === '}' || char === ']' || char === ')') { depth = Math.max(0, depth - 1); continue; }
@@ -87,6 +91,7 @@ function findInlineCommentDiagnostics(document) {
   const texts = syntax.documentLines(document);
   lines.forEachEventStart(texts, event => {
     if (!event.claim || !COMMAND_EVENTS.has(event.claim.event)) { return; }
+    if (lines.textReadAsEventProblem(event.stripped, event.claim)) { return; } // already an error: text read as an event
     const text = texts[event.line];
     const hash = findInlineHash(text, event.indent.length);
     if (hash === -1) { return; }
@@ -155,8 +160,16 @@ function findUnquotedValueDiagnostics(document) {
     for (let line = event.line; line <= event.endLine; line++) {
       const text = texts[line];
       // The [...] segments of the line (a bracket event: its own, from its "[").
+      // A choice's text runs up to `|` or `[if ...]` (event_choice.gd:30): BBCode
+      // in it ([color=red]) is text; only the brackets after are shortcodes.
+      let scanFrom = line === event.line ? event.indent.length : 0;
+      if (event.claim && event.claim.event === 'choice' && line === event.line) {
+        const bar = text.search(/(?<!\\)\||\[if\s/);
+        if (bar === -1) { continue; }
+        scanFrom = bar;
+      }
       const segments = [];
-      for (let index = line === event.line ? event.indent.length : 0; index < text.length; index++) {
+      for (let index = scanFrom; index < text.length; index++) {
         if (text[index] !== '[') { continue; }
         const close = text.indexOf(']', index);
         segments.push({ from: index + 1, to: close === -1 ? text.length : close });

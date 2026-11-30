@@ -60,11 +60,11 @@
         {
           "comment": "A character name is either a bare identifier, or a double/single-quoted string - the quoted form lets a name contain spaces or symbols that wouldn't otherwise be valid (e.g. join \"John Smith\" left).",
           "name": "entity.name.character.dtl",
-          "match": "(?<=\\b(join|update|leave)\\s)(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#]+)"
+          "match": "(?<=\\b(join|update|leave)\\s)(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)"
         },
         {
           "comment": "Optional mood/emotion tag right after the character name, e.g. 'join John (default) left'. Reuses the same variable.other.emotion.dtl scope as extra_data=\"set ...\" below and the dialogue-speaker mood tag in #dialogue, so all three read as one consistent concept in the theme. The lookbehind's character-name alternation mirrors entity.name.character.dtl above so a quoted name is recognized here too.",
-          "match": "(?<=\\b(?:join|update)\\s+(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#]+)\\s)(\\()([^()\\r\\n]+)(\\))",
+          "match": "(?<=\\b(?:join|update)\\s+(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s)(\\()([^()\\r\\n]+)(\\))",
           "captures": {
             "1": { "name": "punctuation.definition.emotion.begin.dtl" },
             "2": { "name": "variable.other.emotion.dtl" },
@@ -180,11 +180,11 @@
         {
           "comment": "Speaker name is a bare identifier, or a double/single-quoted string so it can contain spaces/symbols (e.g. \"John Smith\": ...). The reserved-keyword exclusion only needs to guard the bare form - a quoted string can never collide with a flow keyword.",
           "name": "entity.name.character.dtl",
-          "match": "^\\s*(?:\"[^\"\\r\\n]+\"|(?!(?:if|else|elif|set|label|jump)\\s*:)[^\\s(:\"\\[\\]{}#]+)(?=\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)"
+          "match": "^\\s*(?:\"[^\"\\r\\n]+\"|(?!(?:if|else|elif|set|label|jump)\\s*:)[^\\s(:\"\\[\\]{}#\\\\]+)(?=\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)"
         },
         {
           "comment": "Optional mood/emotion tag between the speaker name and the colon, e.g. 'John (angry): blabla'. Same variable.other.emotion.dtl scope as join/update's mood tag and extra_data=\"set ...\". Lookbehind mirrors the speaker-name alternation above so a quoted speaker's mood tag is recognized too.",
-          "match": "(?<=^\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#]+)\\s*)(\\()([^()\\r\\n]+)(\\))(?=\\s*:)",
+          "match": "(?<=^\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*)(\\()([^()\\r\\n]+)(\\))(?=\\s*:)",
           "captures": {
             "1": { "name": "punctuation.definition.emotion.begin.dtl" },
             "2": { "name": "variable.other.emotion.dtl" },
@@ -218,7 +218,7 @@
       "patterns": [
         {
           "name": "string.unquoted.dialogue.dtl",
-          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#]+)\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)",
+          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)",
           "end": "(?=#id:|$)",
           "patterns": [
             { "include": "#text_effects" },

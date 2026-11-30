@@ -23,20 +23,26 @@
  *
  * @type {{event: string, keyword: string | null, source: string, test: (line: string) => boolean}[]}
  */
+/** Godot's strip_edges(): only characters up to the space (not NBSP or other Unicode spaces, unlike JS trim()). */
+const strip = text => text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
+
 const LINE_CLAIMS = [
   { event: 'audio', keyword: 'audio', source: 'Modules/Audio/event_audio.gd:191', test: line => line.startsWith('audio') },
-  { event: 'do', keyword: 'do', source: 'Modules/Call/event_call.gd:129', test: line => line.trim().startsWith('do') },
+  // The old audio shortcodes: always one line (the Audio event keeps the default
+  // shortcode, so is_string_full_event() is always true: Resources/event.gd:433).
+  { event: 'audio', keyword: null, source: 'Modules/Audio/event_audio.gd:194', test: line => strip(line).startsWith('[music ') || strip(line).startsWith('[sound ') },
+  { event: 'do', keyword: 'do', source: 'Modules/Call/event_call.gd:129', test: line => strip(line).startsWith('do') },
   { event: 'join', keyword: 'join', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('join') },
   { event: 'leave', keyword: 'leave', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('leave') },
   { event: 'update', keyword: 'update', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('update') },
-  { event: 'choice', keyword: null, source: 'Modules/Choice/event_choice.gd:122', test: line => line.trim().startsWith('-') },
-  { event: 'comment', keyword: null, source: 'Modules/Comment/event_comment.gd:50', test: line => line.trim().startsWith('#') },
-  { event: 'if', keyword: 'if', source: 'Modules/Condition/event_condition.gd:89', test: line => line.trim() === 'if' || line.trim().startsWith('if ') },
-  { event: 'elif', keyword: 'elif', source: 'Modules/Condition/event_condition.gd:89', test: line => line.trim() === 'elif' || line.trim().startsWith('elif ') },
-  { event: 'else', keyword: 'else', source: 'Modules/Condition/event_condition.gd:89', test: line => line.trim().startsWith('else') },
-  { event: 'jump', keyword: 'jump', source: 'Modules/Jump/event_jump.gd:92', test: line => line.trim().startsWith('jump') },
-  { event: 'label', keyword: 'label', source: 'Modules/Jump/event_label.gd:70', test: line => line.trim().startsWith('label') },
-  { event: 'return', keyword: 'return', source: 'Modules/Jump/event_return.gd:50', test: line => line.trim() === 'return' },
+  { event: 'choice', keyword: null, source: 'Modules/Choice/event_choice.gd:122', test: line => strip(line).startsWith('-') },
+  { event: 'comment', keyword: null, source: 'Modules/Comment/event_comment.gd:50', test: line => strip(line).startsWith('#') },
+  { event: 'if', keyword: 'if', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line) === 'if' || strip(line).startsWith('if ') },
+  { event: 'elif', keyword: 'elif', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line) === 'elif' || strip(line).startsWith('elif ') },
+  { event: 'else', keyword: 'else', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line).startsWith('else') },
+  { event: 'jump', keyword: 'jump', source: 'Modules/Jump/event_jump.gd:92', test: line => strip(line).startsWith('jump') },
+  { event: 'label', keyword: 'label', source: 'Modules/Jump/event_label.gd:70', test: line => strip(line).startsWith('label') },
+  { event: 'return', keyword: 'return', source: 'Modules/Jump/event_return.gd:50', test: line => strip(line) === 'return' },
   { event: 'setting', keyword: 'setting', source: 'Modules/Settings/event_setting.gd', test: line => line.startsWith('setting') },
   { event: 'set', keyword: 'set', source: 'Modules/Variable/event_variable.gd:230', test: line => line.startsWith('set') },
 ];
@@ -58,7 +64,7 @@ const customLineClaims = [];
  * @returns {{event: string, keyword: string | null, source: string} | null}
  */
 function claimOf(line) {
-  if (line.startsWith('[')) { return null; }
+  if (line.startsWith('[') && !/^\[(?:music|sound) /.test(line)) { return null; }
   return LINE_CLAIMS.find(claim => claim.test(line)) || customLineClaims.find(claim => claim.test(line)) || null;
 }
 
@@ -86,8 +92,9 @@ function forEachEventStart(lines, visit, options) {
     if (stripped === '') { continue; }
     const start = line;
     const indent = lines[line].slice(0, lines[line].length - stripped.length);
-    const isShortcode = options.isShortcode(stripped);
-    const claim = isShortcode ? null : claimOf(stripped);
+    const lineClaim = claimOf(stripped); // `[music ...]` / `[sound ...]` are audio events, always one line
+    const isShortcode = !lineClaim && options.isShortcode(stripped);
+    const claim = isShortcode ? null : lineClaim;
     let content = stripped;
     const isFull = () => {
       if (isShortcode) { return (options.idClosesShortcodes ? content.split('#id:')[0] : content).trim().endsWith(']'); }
@@ -122,9 +129,11 @@ const SPEAKER_PATTERN = /^([^\s(:"]+)(\s*\([^)]*\))?\s*(?<!\\):/;
  * @returns {{reason: string, speaker: string | null} | null} speaker: the speaker name, when the line looks like `name: text`
  */
 function textReadAsEventProblem(stripped, claim) {
-  const trimmed = stripped.trim();
+  const trimmed = strip(stripped);
   const speakerMatch = SPEAKER_PATTERN.exec(trimmed);
-  const speaker = speakerMatch && claim.keyword && speakerMatch[1].startsWith(claim.keyword) ? speakerMatch[1] : null;
+  // A speaker only when the name is a longer word than the keyword ("dorian:"
+  // for do) - never "else:" itself, never a comment or a choice.
+  const speaker = speakerMatch && claim.keyword && speakerMatch[1].length > claim.keyword.length && speakerMatch[1].startsWith(claim.keyword) ? speakerMatch[1] : null;
   const rest = claim.keyword ? trimmed.slice(claim.keyword.length) : '';
   if (claim.keyword && claim.event !== 'return' && GLUED_PATTERN.test(rest) && !(claim.event === 'if' || claim.event === 'elif')) {
     return { reason: `it starts with "${claim.keyword}"`, speaker };
@@ -136,7 +145,8 @@ function textReadAsEventProblem(stripped, claim) {
         ? null : { reason: 'it starts with "do" but isn\'t `do Autoload.method(...)`', speaker };
     case 'set':
       // event_variable.gd:184 `set(?<name>[^=+\-*\/]*)?(?<operation>=|\+=|-=|\*=|\/=)?(?<value>.*)`
-      return /^set\s*\{[^}]*\}\s*(?:[+\-*/])?=/.test(trimmed)
+      // The braces are optional (event_variable.gd:186 strips them): `set a = 1` works.
+      return /^set\s*(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_.]*)\s*(?:[+\-*/])?=/.test(trimmed)
         ? null : { reason: 'it starts with "set" but isn\'t `set {variable} = value`', speaker };
     case 'setting':
       // event_setting.gd:113 `setting (?<reset>reset)? *("(?<name>...)")?( *= *(?<value>.*))?`
@@ -150,20 +160,24 @@ function textReadAsEventProblem(stripped, claim) {
       // it's words: "if only I knew".
       if (trimmed === claim.keyword || trimmed.endsWith(':')) { return null; }
       const condition = trimmed.slice(claim.keyword.length);
-      return /[{}()=<>!.]|\b(?:and|or|not|in|true|false|null)\b/.test(condition) || /^\s*[A-Za-z_][A-Za-z0-9_]*\s*$/.test(condition)
+      return /[{}()=<>!.0-9]|\b(?:and|or|not|in|true|false|null)\b/.test(condition) || /^\s*[A-Za-z_][A-Za-z0-9_]*\s*$/.test(condition)
         ? null : { reason: `it starts with "${claim.keyword} " and what follows reads like words, not a condition (no ":" either)`, speaker };
     }
     case 'else':
-      return trimmed === 'else' || trimmed === 'else:' || /^else\s*:$/.test(trimmed)
+      // Dialogic ignores the rest of an else line (event_condition.gd:83-85), so a
+      // trailing comment is harmless; anything else ("elsewhere", "else if") isn't.
+      return /^else\s*:?\s*(?:#.*)?$/.test(trimmed)
         ? null : { reason: 'it starts with "else" (everything starting with "else" is an else)', speaker };
     case 'label': {
       // event_label.gd:62 `label +(?<name>[^(]+)(\((?<display_name>.+)\))?`
       const name = (trimmed.match(/^label\s+([^(]*)/) || [])[1];
       if (name === undefined || name.trim() === '') { return { reason: 'it starts with "label" but names no label', speaker }; }
-      return /[.,!?;…]/.test(name.split('#id:')[0]) ? { reason: 'it starts with "label" and the label name reads like a sentence', speaker } : null;
+      // Any name but "(" is valid (event_label.gd:62): only a name made of
+      // several words that ends like a sentence, or has ", ", reads as text.
+      const labelName = name.split('#id:')[0].trim();
+      return /\s/.test(labelName) && (/[.!?…]$/.test(labelName) || /, /.test(labelName))
+        ? { reason: 'it starts with "label" and the label name reads like a sentence', speaker } : null;
     }
-    case 'jump':
-      return trimmed === 'jump' ? { reason: 'it starts with "jump" but names no label', speaker } : null;
     case 'comment':
       // event_comment.gd:50: the whole line is a comment, never shown.
       return /^#\d/.test(trimmed) ? { reason: 'it starts with "#", so the whole line is a comment and never shown', speaker: null } : null;
@@ -198,6 +212,10 @@ function isLoneChoice(lines, index) {
   };
   // Choice syntax on the line itself (a condition, `|`, else=): meant as a choice.
   if (/\[if\s|\[else\s*=|\s\|\s|\|\s*\[/.test(lines[index])) { return false; }
+  // A one-option choice ("- Continue") is valid Dialogic: only text that reads
+  // like dialogue (a comma, quotes, or an end of sentence) is taken for a dash.
+  const optionText = strip(stripLeft(lines[index]).replace(/^-\s*/, '').split('#id:')[0]);
+  if (!(/, |[«»"“”]/.test(optionText) || /[.!?…]$/.test(optionText))) { return false; }
   const below = scan(1);
   if (below === 'body' || below === 'sibling') { return false; }
   return scan(-1) !== 'sibling';

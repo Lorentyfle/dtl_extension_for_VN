@@ -43,7 +43,14 @@ exports.run = suite(async () => {
   const inlineDoc = await open(inlineUri);
   await sleep(1000);
   const inline = diagsOf(inlineUri, 'inlineComment');
-  check('inlineComment: lines 0 and 3 only', JSON.stringify(inline.map(d => d.line).sort()) === JSON.stringify([0, 3]), inline);
+  check('inlineComment: lines 0, 3 and 6 only (not else, not a label name)', JSON.stringify(inline.map(d => d.line).sort()) === JSON.stringify([0, 3, 6]), inline);
+  const elifDiag = vscode.languages.getDiagnostics(inlineUri).find(d => d.code === 'inlineComment' && d.range.start.line === 6);
+  const intoBlock = elifDiag ? (await actionsAt(inlineUri, elifDiag.range)).find(a => a.title === 'Move the comment into the elif block') : null;
+  if (intoBlock) { await vscode.workspace.applyEdit(intoBlock.edit); }
+  check('quick fix on elif: the comment goes inside its block, the chain stays whole',
+    inlineDoc.lineAt(6).text === 'elif {chapter} == 2:' && inlineDoc.lineAt(7).text === '\t# second' && inlineDoc.lineAt(8).text === '\tTestCharacter: two',
+    [inlineDoc.lineAt(6).text, inlineDoc.lineAt(7).text, inlineDoc.lineAt(8).text]);
+  await sleep(800);
   check('inlineComment: range starts at "#"', inline.some(d => d.line === 0 && d.from === 18), inline);
   const first = vscode.languages.getDiagnostics(inlineUri).find(d => d.code === 'inlineComment' && d.range.start.line === 0);
   const move = first ? (await actionsAt(inlineUri, first.range)).find(a => a.title.startsWith('Move the comment')) : null;
@@ -55,7 +62,7 @@ exports.run = suite(async () => {
   const unquotedDoc = await open(unquotedUri);
   await sleep(1000);
   const unquoted = diagsOf(unquotedUri, 'unquotedValue');
-  check('unquotedValue: lines 0 2 4 only', JSON.stringify(unquoted.map(d => d.line).sort()) === JSON.stringify([0, 2, 4]), unquoted);
+  check('unquotedValue: lines 0 2 4 7 only (not BBCode in choice text)', JSON.stringify(unquoted.map(d => d.line).sort()) === JSON.stringify([0, 2, 4, 7]), unquoted);
   const wait = vscode.languages.getDiagnostics(unquotedUri).find(d => d.code === 'unquotedValue' && d.range.start.line === 0);
   const quoteIt = wait ? (await actionsAt(unquotedUri, wait.range)).find(a => a.title === 'Add the quotes') : null;
   if (quoteIt) { await vscode.workspace.applyEdit(quoteIt.edit); }

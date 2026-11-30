@@ -30,6 +30,13 @@ const INLINE_COMMENT = [
   'TestCharacter: I am #1 here',         // 1 ok: text shows the #
   'label start #id:3f',                  // 2 ok: translation id
   'join TestCharacter center # enters',  // 3 inlineComment
+  'if {chapter} == 1:',                  // 4
+  '\tTestCharacter: one',                // 5
+  'elif {chapter} == 2: # second',       // 6 inlineComment: the fix moves it INTO the block
+  '\tTestCharacter: two',                // 7
+  'else: # otherwise',                   // 8 ok: Dialogic ignores the rest of an else line
+  '\tTestCharacter: other',              // 9
+  'label Chapter #1',                    // 10 ok: "#1" is part of the label name
 ];
 
 const UNQUOTED = [
@@ -37,8 +44,10 @@ const UNQUOTED = [
   '[wait time="1.5"]',                       // 1 ok
   'join TestCharacter center [animation=Bounce]', // 2 unquotedValue
   '- Pick me [if {chapter} == 1]',           // 3 ok: a condition
-  '- Or me [else=hide]',                     // 4 unquotedValue
+  '- Or me | [else=hide]',                   // 4 unquotedValue (after |)
   'TestCharacter: wait[pause=1] here',       // 5 ok: a text effect, not a shortcode
+  '- [color=red]Attack[/color]',             // 6 ok: BBCode in a choice's text
+  '- Go | [else=disable]',                   // 7 unquotedValue
 ];
 
 exports.prepare = root => {

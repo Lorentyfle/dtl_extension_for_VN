@@ -106,6 +106,8 @@ function activate(context) {
   const idsWatcher = vscode.workspace.createFileSystemWatcher('**/*.json');
   const onIdsChanged = uri => {
     if (customEvents.isIdsFile(uri)) { customEvents.refreshIds().then(problems.refreshAllDiagnostics); }
+    // 2.4.0: an addon's syntax description changed: re-read the custom events (and the descriptions).
+    if (/[\\/]addons[\\/][^\\/]+[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.refreshProjectGodotData(); }
   };
   idsWatcher.onDidChange(onIdsChanged);
   idsWatcher.onDidCreate(onIdsChanged);
@@ -123,6 +125,11 @@ function activate(context) {
       if (event.affectsConfiguration('dtlReader.customEvents')) {
         customEvents.resetCustomEventDecoration();
         vscode.window.visibleTextEditors.forEach(customEvents.updateCustomEventDecorations);
+      }
+      if (event.affectsConfiguration('dtlReader.roles')) {
+        const addonSyntaxRoles = require('./features/addon-syntax');
+        addonSyntaxRoles.resetRoleDecorations();
+        vscode.window.visibleTextEditors.forEach(addonSyntaxRoles.updateRoleDecorations);
       }
       if (event.affectsConfiguration('dtlReader')) {
         problems.refreshAllDiagnostics();
@@ -172,7 +179,7 @@ function activate(context) {
     vscode.languages.registerDocumentSymbolProvider('dtl', { provideDocumentSymbols: outline.provideTimelineOutline }, { label: 'DTL' })
   );
   context.subscriptions.push(
-    vscode.languages.registerDocumentSemanticTokensProvider('dtl', { provideDocumentSemanticTokens: semanticTokens.provideAutoloadSemanticTokens }, semanticTokens.SEMANTIC_TOKENS_LEGEND)
+    vscode.languages.registerDocumentSemanticTokensProvider('dtl', { provideDocumentSemanticTokens: semanticTokens.provideAutoloadSemanticTokens, onDidChangeSemanticTokens: semanticTokens.semanticTokensChanged.event }, semanticTokens.SEMANTIC_TOKENS_LEGEND)
   );
   // ===========================================================================
   // GO TO DEFINITION, QUICK FIXES AND WORKSPACE SYMBOLS
@@ -220,6 +227,12 @@ function activate(context) {
   );
   context.subscriptions.push(vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: completion.provideTimelineCompletions },
     ' ', '[', '=', '(', '/', '"', "'", '{', '.'));
+  // 2.4.0: the project's line events (an addon's ## @dtl_line / dtl_syntax.json).
+  const addonSyntax = require('./features/addon-syntax');
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: addonSyntax.provideLineEventCompletions }, ' ', '[', '=', '"'),
+    vscode.languages.registerHoverProvider('dtl', { provideHover: addonSyntax.provideLineEventHover })
+  );
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
   return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths } };

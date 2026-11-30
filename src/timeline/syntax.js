@@ -27,8 +27,10 @@ const textEffects = require('../docs/text-effects');
 // Dialogic: a double-quoted name, or anything but `(`, `:` and spaces
 // (Modules/Text/event_text.gd:40). Single quotes are not quotes for Dialogic.
 // `[`, `]`, `{`, `}`, `#` and `"` are left out of the bare form here so text
-// starting with BBCode or a {variable} isn't taken for a speaker.
-const CHARACTER_NAME_SOURCE = '(?:"[^"\\r\\n]+"|[^\\s(:"\\[\\]{}#]+)';
+// starting with BBCode or a {variable} isn't taken for a speaker; `\` too, since
+// an escaped `\:` is not a speaker's colon (event_text.gd: `(?<!\\):`), and
+// `leave --All--` names every character, not one.
+const CHARACTER_NAME_SOURCE = '(?:"[^"\\r\\n]+"|(?!--All--(?![^\\s(:]))[^\\s(:"\\[\\]{}#\\\\]+)';
 
 /**
  * Regex source fragment matching a portrait (mood) name inside `( )`:
@@ -251,8 +253,9 @@ function isBareNarrationLine(beforeCursor) {
   if (bracketEventName(beforeCursor)) {
     return false; // a bracket event, e.g. [wait 1] - not "[b]Hello[/b]", which is text
   }
-  if (/^\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\b/.test(beforeCursor)) {
-    return false; // flow/command keyword line
+  const firstWord = (beforeCursor.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])/) || [])[1];
+  if (firstWord && RESERVED_LINE_KEYWORDS.has(firstWord)) {
+    return false; // flow/command keyword line, or a project's line event (id_audio ...)
   }
   return true;
 }
@@ -406,8 +409,10 @@ const RESERVED_BRACKET_NAMES = new Set([
  * @type {Set<string>}
  */
 const RESERVED_LINE_KEYWORDS = new Set([
-  'if', 'else', 'elif', 'set', 'label', 'jump', 'join', 'update', 'leave', 'audio', 'do', 'return'
+  'if', 'else', 'elif', 'set', 'label', 'jump', 'join', 'update', 'leave', 'audio', 'do', 'return', 'setting'
 ]);
+// The project's line events (features/addon-syntax.js) are added to it, and
+// removed again on each refresh.
 
 // =============================================================================
 // PLAY IN GODOT
@@ -450,10 +455,11 @@ function computeDialogicEventIndices(lines) {
     if (previousWasOpener && indent.length <= previousIndent.length) { count++; }
     previousIndent = indent;
     // An event may continue over the next lines (until an empty line).
-    const isShortcode = !!bracketEventName(stripped); // `[b]Hi[/b]` starting a text is not one
     // The event Dialogic gives the line, by its own is_valid_event() tests
-    // (start of the line, no word boundary: "settle" is a set, "elsewhere" an else).
-    const claim = isShortcode ? null : require('./dialogic-lines').claimOf(stripped);
+    // (start of the line, no word boundary: "settle" is a set, "elsewhere" an else;
+    // `[music ...]` / `[sound ...]` are audio events, always one line).
+    const claim = require('./dialogic-lines').claimOf(stripped);
+    const isShortcode = !claim && !!bracketEventName(stripped); // `[b]Hi[/b]` starting a text is not one
     const isCondition = !!claim && ['if', 'elif', 'else'].includes(claim.event);
     const isText = !isShortcode && !claim;
     let content = stripped;

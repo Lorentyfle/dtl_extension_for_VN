@@ -38,6 +38,7 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unusedCharacter: 'hint',
   unusedPortrait: 'hint',
   unknownId: 'warning',
+  lineEventSyntax: 'error',
   unquotedValue: 'error',
   inlineComment: 'error',
   textReadAsEvent: 'error',
@@ -139,7 +140,8 @@ function updateDiagnostics(document) {
     ...lineChecks.findTextReadAsEventDiagnostics(document),
     ...lineChecks.findInlineCommentDiagnostics(document),
     ...lineChecks.findUnquotedValueDiagnostics(document),
-    ...require('../features/custom-events').findUnknownIdDiagnostics(document)
+    ...require('../features/custom-events').findUnknownIdDiagnostics(document),
+    ...require('../features/addon-syntax').findLineEventDiagnostics(document),
   ];
 
   state.diagnosticCollection.set(document.uri, diagnostics);

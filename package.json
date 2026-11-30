@@ -147,6 +147,73 @@
         "path": "./themes/dtl-color-theme-high-contrast.json"
       }
     ],
+    "semanticTokenTypes": [
+      {
+        "id": "dtlCommand",
+        "superType": "keyword",
+        "description": "An addon's line event keyword (like join, audio)."
+      },
+      {
+        "id": "dtlKind",
+        "superType": "type",
+        "description": "A kind, like audio's channel."
+      },
+      {
+        "id": "dtlId",
+        "superType": "string",
+        "description": "An id of the project's ids file."
+      },
+      {
+        "id": "dtlCharacter",
+        "superType": "class",
+        "description": "A character name."
+      },
+      {
+        "id": "dtlPortrait",
+        "superType": "variable",
+        "description": "A portrait (mood) name."
+      },
+      {
+        "id": "dtlPath",
+        "superType": "string",
+        "description": "A res:// path."
+      },
+      {
+        "id": "dtlLabel",
+        "superType": "label",
+        "description": "A label name."
+      },
+      {
+        "id": "dtlVariable",
+        "superType": "variable",
+        "description": "A Dialogic variable."
+      },
+      {
+        "id": "dtlString",
+        "superType": "string",
+        "description": "Text."
+      },
+      {
+        "id": "dtlNumber",
+        "superType": "number",
+        "description": "A number."
+      },
+      {
+        "id": "dtlBool",
+        "superType": "keyword",
+        "description": "true / false."
+      },
+      {
+        "id": "dtlOption",
+        "superType": "property",
+        "description": "A shortcode parameter's name."
+      },
+      {
+        "id": "dtlTag",
+        "superType": "decorator",
+        "description": "A ## @tag of a comment."
+      }
+    ],
     "semanticTokenScopes": [
       {
         "language": "dtl",
@@ -165,6 +232,45 @@
           ],
           "function": [
             "support.function.dtl"
+          ],
+          "dtlCommand": [
+            "keyword.control.command.dtl"
+          ],
+          "dtlKind": [
+            "support.type.audio-kind.dtl"
+          ],
+          "dtlId": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlCharacter": [
+            "entity.name.character.dtl"
+          ],
+          "dtlPortrait": [
+            "variable.other.emotion.dtl"
+          ],
+          "dtlPath": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlLabel": [
+            "entity.name.label.dtl"
+          ],
+          "dtlVariable": [
+            "variable.other.dtl"
+          ],
+          "dtlString": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlNumber": [
+            "constant.numeric.dtl"
+          ],
+          "dtlBool": [
+            "constant.language.boolean.dtl"
+          ],
+          "dtlOption": [
+            "entity.other.attribute-name.dtl"
+          ],
+          "dtlTag": [
+            "keyword.control.choice.dtl"
           ]
         }
       }
@@ -381,6 +487,14 @@
         "title": "Diagnostics",
         "order": 3,
         "properties": {
+          "dtlReader.roles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"machine\": {\"color\": \"#B48EFF\"}}`), by role name, e.g. `{\"machine\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
+          },
           "dtlReader.diagnostics.unresolvedJump": {
             "type": "string",
             "enum": [
@@ -539,6 +653,26 @@
             "default": "error",
             "description": "A shortcode value without quotes (time=1.5): Dialogic only reads key=\"value\" and silently ignores it.",
             "order": 46
+          },
+          "dtlReader.diagnostics.lineEventSyntax": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. id_audio without its id.",
+            "order": 47
           },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
