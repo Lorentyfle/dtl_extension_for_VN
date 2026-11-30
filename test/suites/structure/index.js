@@ -26,6 +26,9 @@ exports.run = suite(async () => {
 
   // ---- glossary entry without a translation id
   const glossaryUri = at('glossaries', 'world_glossary.tres');
+  await vscode.workspace.openTextDocument(glossaryUri);
+  const swatches = (await vscode.commands.executeCommand('vscode.executeDocumentColorProvider', glossaryUri)) || [];
+  check('glossary .tres: a colour swatch on "color": Color(0.4, 0.6, 1, 1)', swatches.some(c => Math.abs(c.color.red - 0.4) < 0.01 && Math.abs(c.color.blue - 1) < 0.01), swatches.map(c => c.color));
   await waitFor(() => vscode.languages.getDiagnostics(glossaryUri).some(d => d.code === 'glossaryMissingTranslationId'));
   const glossaryDiags = vscode.languages.getDiagnostics(glossaryUri).filter(d => d.code === 'glossaryMissingTranslationId');
   check('glossary: the entry without an id (Rune) is reported, a warning', glossaryDiags.length === 1 && glossaryDiags[0].severity === vscode.DiagnosticSeverity.Warning, glossaryDiags.map(d => d.message));

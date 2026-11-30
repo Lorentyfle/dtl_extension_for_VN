@@ -174,7 +174,9 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('dch', { provideCompletionItems: dch.provideDchCompletions }, '"', ':', ' ', '/', '&'),
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
-    vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations })
+    vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
+    // 2.4.0: a glossary entry's "color": Color(...) in its .tres (whatever language the Godot extension gives .tres files).
+    vscode.languages.registerColorProvider({ pattern: '**/*.tres' }, { provideDocumentColors: colors.provideGlossaryFileColors, provideColorPresentations: colors.provideDchColorPresentations })
   );
   context.subscriptions.push(
     vscode.languages.registerDocumentSymbolProvider('dtl', { provideDocumentSymbols: outline.provideTimelineOutline }, { label: 'DTL' })
