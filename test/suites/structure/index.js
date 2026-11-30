@@ -39,21 +39,41 @@ exports.run = suite(async () => {
   await vscode.workspace.openTextDocument(glossaryUri);
   const swatches = (await vscode.commands.executeCommand('vscode.executeDocumentColorProvider', glossaryUri)) || [];
   check('glossary .tres: a colour swatch on "color": Color(0.4, 0.6, 1, 1)', swatches.some(c => Math.abs(c.color.red - 0.4) < 0.01 && Math.abs(c.color.blue - 1) < 0.01), swatches.map(c => c.color));
-  const tresDoc = await vscode.workspace.openTextDocument(glossaryUri);
-  const legend = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokensLegend', glossaryUri);
-  const tokens = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokens', glossaryUri);
-  const decoded = [];
-  if (legend && tokens) {
-    let line = 0;
-    let character = 0;
-    for (let i = 0; i < tokens.data.length; i += 5) {
-      line += tokens.data[i];
-      character = tokens.data[i] === 0 ? character + tokens.data[i + 1] : tokens.data[i + 1];
-      decoded.push({ line, character, type: legend.tokenTypes[tokens.data[i + 3]] });
-    }
-  }
-  const manaLine = tresDoc.getText().split(/\r?\n/).findIndex(text => text.startsWith('"Mana": {'));
-  check('glossary .tres is coloured: "Mana" is an entry name (class), [resource] a type', decoded.some(t => t.line === manaLine && t.character === 0 && t.type === 'class') && decoded.some(t => t.type === 'type'), decoded.slice(0, 12));
+  // The glossary gets the Dialogic Glossary language (DTL palette), hover docs, suggestions.
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(glossaryUri));
+  await waitFor(() => vscode.workspace.textDocuments.some(d => d.uri.toString() === glossaryUri.toString() && d.languageId === 'dtl-glossary'));
+  const tresDoc = vscode.workspace.textDocuments.find(d => d.uri.toString() === glossaryUri.toString());
+  check('glossary .tres opens as Dialogic Glossary', tresDoc && tresDoc.languageId === 'dtl-glossary', tresDoc && tresDoc.languageId);
+  const lines = tresDoc.getText().split(/\r?\n/);
+  const glossaryHover = async (line, character) => ((await vscode.commands.executeCommand('vscode.executeHoverProvider', glossaryUri, new vscode.Position(line, character))) || [])
+    .map(h => h.contents.map(c => c.value || c).join(' ')).join(' ');
+  const textLine = lines.findIndex(text => text.startsWith('"text": "The magical'));
+  const fieldDoc = await glossaryHover(textLine, 2);
+  check('glossary hover: an entry field ("text") is documented', fieldDoc.includes('main text'), fieldDoc);
+  const enabledLine = lines.findIndex(text => text.startsWith('enabled = '));
+  const resourceDoc = await glossaryHover(enabledLine, 2);
+  check('glossary hover: a resource property ("enabled") is documented', resourceDoc.includes('none of this glossary'), resourceDoc);
+  const caseLine = lines.findIndex(text => text.startsWith('"case_sensitive"'));
+  const edit = new vscode.WorkspaceEdit();
+  edit.insert(glossaryUri, new vscode.Position(caseLine, 0), '"\n');
+  await vscode.workspace.applyEdit(edit);
+  const fields = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', glossaryUri, new vscode.Position(caseLine, 1));
+  const fieldNames = fields.items.map(item => (typeof item.label === 'string' ? item.label : item.label.label));
+  check('glossary completion in an entry: missing fields (enabled), not present ones (title)', fieldNames.includes('enabled') && !fieldNames.includes('title'), fieldNames);
+  const removeIt = new vscode.WorkspaceEdit();
+  removeIt.delete(glossaryUri, new vscode.Range(caseLine, 0, caseLine + 1, 0));
+  await vscode.workspace.applyEdit(removeIt);
+  await tresDoc.save();
+  await sleep(1500); // the glossary is re-read from disk
+  // A .tres project.godot lists but that is no DialogicGlossary: left alone.
+  const fakeUri = at('glossaries', 'not_a_glossary.tres');
+  const fakeDoc = await vscode.workspace.openTextDocument(fakeUri);
+  await vscode.window.showTextDocument(fakeDoc);
+  await sleep(1500);
+  const fakeNow = vscode.workspace.textDocuments.find(d => d.uri.toString() === fakeUri.toString());
+  const fakeHover = ((await vscode.commands.executeCommand('vscode.executeHoverProvider', fakeUri, new vscode.Position(4, 2))) || []).length;
+  check('a listed .tres that is no DialogicGlossary: not switched, no docs', fakeNow.languageId !== 'dtl-glossary' && fakeHover === 0, [fakeNow.languageId, fakeHover]);
+  await vscode.window.showTextDocument(tresDoc);
   await waitFor(() => vscode.languages.getDiagnostics(glossaryUri).some(d => d.code === 'glossaryMissingTranslationId'));
   const glossaryDiags = vscode.languages.getDiagnostics(glossaryUri).filter(d => d.code === 'glossaryMissingTranslationId');
   check('glossary: the entry without an id (Rune) is reported, a warning', glossaryDiags.length === 1 && glossaryDiags[0].severity === vscode.DiagnosticSeverity.Warning, glossaryDiags.map(d => d.message));

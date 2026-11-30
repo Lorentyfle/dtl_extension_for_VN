@@ -73,6 +73,17 @@
         }
       },
       {
+        "id": "dtl-glossary",
+        "aliases": [
+          "Dialogic Glossary"
+        ],
+        "configuration": "./dch-language-configuration.json",
+        "icon": {
+          "light": "./icons/dtl.svg",
+          "dark": "./icons/favicon.svg"
+        }
+      },
+      {
         "id": "dtl-translation",
         "aliases": [
           "DTL Translation"
@@ -96,6 +107,11 @@
         "language": "dch",
         "scopeName": "source.dch",
         "path": "./syntaxes/dch.tmLanguage.json"
+      },
+      {
+        "language": "dtl-glossary",
+        "scopeName": "source.dtl-glossary",
+        "path": "./syntaxes/dtl-glossary.tmLanguage.json"
       },
       {
         "language": "dtl-translation",
@@ -487,6 +503,11 @@
         "title": "Diagnostics",
         "order": 3,
         "properties": {
+          "dtlReader.glossary.ownLanguage": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open the glossary files project.godot lists (`dialogic/glossary/glossary_files`) as **Dialogic Glossary**: coloured with the DTL palette like `.dch` files, with hover documentation and suggestions for the entry fields. Off: they keep the language another extension (e.g. the Godot extension) gives `.tres` files."
+          },
           "dtlReader.roles": {
             "type": "object",
             "additionalProperties": {

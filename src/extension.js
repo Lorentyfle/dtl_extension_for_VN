@@ -126,6 +126,9 @@ function activate(context) {
         customEvents.resetCustomEventDecoration();
         vscode.window.visibleTextEditors.forEach(customEvents.updateCustomEventDecorations);
       }
+      if (event.affectsConfiguration('dtlReader.glossary.ownLanguage')) {
+        vscode.workspace.textDocuments.forEach(glossaryFeature.applyGlossaryLanguage); // turned off: reopen the file to get its other language back
+      }
       if (event.affectsConfiguration('dtlReader.roles')) {
         const addonSyntaxRoles = require('./features/addon-syntax');
         addonSyntaxRoles.resetRoleDecorations();
@@ -175,6 +178,11 @@ function activate(context) {
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
+    // 2.4.0: a glossary .tres (for sure one: listed in project.godot AND a DialogicGlossary)
+    // gets the Dialogic Glossary language, hover docs and suggestions.
+    vscode.workspace.onDidOpenTextDocument(glossaryFeature.applyGlossaryLanguage),
+    vscode.languages.registerHoverProvider({ pattern: '**/*.tres' }, { provideHover: glossaryFeature.provideGlossaryFileHover }),
+    vscode.languages.registerCompletionItemProvider({ pattern: '**/*.tres' }, { provideCompletionItems: glossaryFeature.provideGlossaryFileCompletions }, '"'),
     // 2.4.0: a glossary .tres is coloured (its structure; entry names in their glossary colour by decoration).
     vscode.languages.registerDocumentSemanticTokensProvider({ pattern: '**/*.tres' }, { provideDocumentSemanticTokens: glossaryFeature.provideGlossaryFileTokens }, glossaryFeature.GLOSSARY_FILE_LEGEND),
     // 2.4.0: a glossary entry's "color": Color(...) in its .tres (whatever language the Godot extension gives .tres files).

@@ -140,6 +140,9 @@ function findEntryLine(lines, key) {
  */
 function publishGlossaryTranslationProblems(text, file, parsed) {
   if (!translationEnabled || parsed.length === 0 || !state.projectRootUri) { return; }
+  // Only a DialogicGlossary resource (not any .tres project.godot might list by mistake).
+  const head = text.split(/\r?\n/).slice(0, 12).join('\n');
+  if (!/script_class\s*=\s*"DialogicGlossary"/.test(head) && !/Modules\/Glossary\/glossary_resource\.gd"/.test(head)) { return; }
   const problems = require('../diagnostics/index');
   const lines = text.split(/\r?\n/);
   const diagnostics = [];
@@ -246,6 +249,7 @@ async function refreshGlossaries(dialogicSection) {
   state.cachedGlossaryEntries = entries;
   state.cachedGlossaryFiles = resources.gdArrayToStrings(filesMatch ? filesMatch[1] : '');
   state.glossaryPatternsKey = null; // rebuilt on next use
+  vscode.workspace.textDocuments.forEach(applyGlossaryLanguage); // glossary files already open get their language
 }
 
 /**
@@ -392,7 +396,10 @@ function updateGlossaryDecorations(editor) {
 }
 
 /**
- * Whether a document is one of the glossary files project.godot lists.
+ * Whether a document is for sure a glossary: one of the files project.godot
+ * lists (`dialogic/glossary/glossary_files`) AND a DialogicGlossary resource
+ * itself (`script_class="DialogicGlossary"` in its header, or Dialogic's
+ * glossary_resource.gd as its script). Every other .tres is left alone.
  *
  * @param {vscode.TextDocument} document
  * @returns {boolean}
@@ -400,7 +407,134 @@ function updateGlossaryDecorations(editor) {
 function isGlossaryFile(document) {
   if (!state.projectRootUri || !document.uri.fsPath.toLowerCase().endsWith('.tres')) { return false; }
   const path = document.uri.fsPath.toLowerCase();
-  return (state.cachedGlossaryFiles || []).some(file => project.resolveResourcePath(file).fsPath.toLowerCase() === path);
+  if (!(state.cachedGlossaryFiles || []).some(file => project.resolveResourcePath(file).fsPath.toLowerCase() === path)) { return false; }
+  const head = document.getText(new vscode.Range(0, 0, Math.min(document.lineCount, 12), 0));
+  return /script_class\s*=\s*"DialogicGlossary"/.test(head) || /Modules\/Glossary\/glossary_resource\.gd"/.test(head);
+}
+
+/**
+ * Where a position is in a glossary .tres: a resource property (`enabled =`),
+ * an entry's name (a key of `entries`), or an entry's field (a key inside an
+ * entry), with the `{ }` depth of its line.
+ *
+ * @param {vscode.TextDocument} document
+ * @param {number} line
+ * @returns {{depth: number, entryKey: string | null}} entryKey: the entry the line is inside (depth 2)
+ */
+function glossaryDepthAt(document, line) {
+  let depth = 0;
+  let entryKey = null;
+  for (let at = 0; at < line; at++) {
+    const text = document.lineAt(at).text.replace(/"(?:[^"\\]|\\.)*"/g, '""'); // braces inside strings don't count
+    const key = /^\s*("(?:[^"\\]|\\.)*")\s*:\s*\{/.exec(document.lineAt(at).text);
+    if (depth === 1 && key) { try { entryKey = JSON.parse(key[1]); } catch (error) { entryKey = null; } }
+    depth += (text.match(/\{/g) || []).length - (text.match(/\}/g) || []).length;
+    if (depth < 2) { entryKey = depth === 1 ? entryKey : null; }
+  }
+  return { depth, entryKey };
+}
+
+/**
+ * Hover in a glossary .tres: what a resource property or an entry field
+ * means, and an entry's name with its colour.
+ *
+ * @param {vscode.TextDocument} document
+ * @param {vscode.Position} position
+ * @returns {vscode.Hover | undefined}
+ */
+function provideGlossaryFileHover(document, position) {
+  if (!isGlossaryFile(document)) { return undefined; }
+  const glossaryKeys = require('../docs/glossary-keys');
+  const text = document.lineAt(position.line).text;
+  const { depth } = glossaryDepthAt(document, position.line);
+  const property = /^([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(text);
+  const key = /^(\s*)("(?:[^"\\]|\\.)*")\s*:/.exec(text);
+  const show = (name, info, where, start, length) => {
+    const markdown = new vscode.MarkdownString(`**${name}**: \`${info.type}\` _(${where})_\n\n${info.doc}`);
+    return new vscode.Hover(markdown, new vscode.Range(position.line, start, position.line, start + length));
+  };
+  if (property && depth === 0 && position.character <= property[1].length && glossaryKeys.GLOSSARY_RESOURCE_KEYS[property[1]]) {
+    return show(property[1], glossaryKeys.GLOSSARY_RESOURCE_KEYS[property[1]], 'glossary', 0, property[1].length);
+  }
+  if (!key || position.character < key[1].length || position.character > key[1].length + key[2].length) { return undefined; }
+  let name;
+  try { name = JSON.parse(key[2]); } catch (error) { return undefined; }
+  if (depth === 2 && glossaryKeys.GLOSSARY_ENTRY_KEYS[name]) {
+    return show(name, glossaryKeys.GLOSSARY_ENTRY_KEYS[name], 'glossary entry', key[1].length, key[2].length);
+  }
+  if (depth === 1) {
+    const entry = parseGlossaryResource(document.getText(), '').find(candidate => candidate.key === name);
+    const markdown = new vscode.MarkdownString();
+    if (entry) {
+      markdown.appendMarkdown(`${documentation.createColoredTitleMarkdown(entry.title || entry.name, entry.color || glossaryDefaultColor)}\n\n`);
+      if (entry.text) { markdown.appendMarkdown(`${entry.text}\n\n`); }
+      markdown.appendMarkdown(`_Glossary entry${entry.alternatives.length ? ` - also written: ${entry.alternatives.map(word => `\`${word}\``).join(', ')}` : ''}_`);
+    } else {
+      markdown.appendMarkdown(`_An alternative word: it shows the entry it names._`);
+    }
+    return new vscode.Hover(markdown, new vscode.Range(position.line, key[1].length, position.line, key[1].length + key[2].length));
+  }
+  return undefined;
+}
+
+/**
+ * Suggestions in a glossary .tres: inside an entry, the fields it doesn't
+ * have yet; at the start of a line of `[resource]`, its properties.
+ *
+ * @param {vscode.TextDocument} document
+ * @param {vscode.Position} position
+ * @returns {vscode.CompletionItem[] | undefined}
+ */
+function provideGlossaryFileCompletions(document, position) {
+  if (!isGlossaryFile(document)) { return undefined; }
+  const glossaryKeys = require('../docs/glossary-keys');
+  const before = document.lineAt(position.line).text.slice(0, position.character);
+  const { depth, entryKey } = glossaryDepthAt(document, position.line);
+  if (depth === 2 && /^\s*"?[A-Za-z_]*$/.test(before)) {
+    const quoted = before.trimStart().startsWith('"');
+    // The fields this entry already has: its lines, from its `"Name": {` to its `}`.
+    const present = new Set();
+    for (let at = position.line - 1; at >= 0; at--) {
+      const text = document.lineAt(at).text;
+      if (/^\s*"(?:[^"\\]|\\.)*"\s*:\s*\{\s*$/.test(text)) { break; }
+      const field = /^\s*"([A-Za-z_]+)"\s*:/.exec(text);
+      if (field) { present.add(field[1]); }
+    }
+    for (let at = position.line + 1; at < document.lineCount; at++) {
+      const text = document.lineAt(at).text;
+      if (text.trim().startsWith('}')) { break; }
+      const field = /^\s*"([A-Za-z_]+)"\s*:/.exec(text);
+      if (field) { present.add(field[1]); }
+    }
+    void entryKey;
+    return Object.entries(glossaryKeys.GLOSSARY_ENTRY_KEYS).filter(([name]) => !present.has(name) && name !== 'regex_options').map(([name, info]) => {
+      const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Property);
+      item.detail = info.type;
+      item.documentation = new vscode.MarkdownString(info.doc);
+      item.insertText = new vscode.SnippetString(`${quoted ? '' : '"'}${name}": \${1:${info.value.replace(/[$}\\]/g, '\\$&')}},`);
+      if (quoted) { item.range = new vscode.Range(position.line, before.lastIndexOf('"') + 1, position.line, position.character + (document.lineAt(position.line).text[position.character] === '"' ? 1 : 0)); }
+      return item;
+    });
+  }
+  if (depth === 0 && /^[A-Za-z_]*$/.test(before)) {
+    return Object.entries(glossaryKeys.GLOSSARY_RESOURCE_KEYS).map(([name, info]) => {
+      const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Property);
+      item.detail = info.type;
+      item.documentation = new vscode.MarkdownString(info.doc);
+      return item;
+    });
+  }
+  return undefined;
+}
+
+/**
+ * Give a glossary file the Dialogic Glossary language (dtlReader.glossary.ownLanguage).
+ *
+ * @param {vscode.TextDocument} document
+ */
+function applyGlossaryLanguage(document) {
+  if (document.languageId === 'dtl-glossary' || !vscode.workspace.getConfiguration('dtlReader').get('glossary.ownLanguage', true)) { return; }
+  if (isGlossaryFile(document)) { vscode.languages.setTextDocumentLanguage(document, 'dtl-glossary').then(undefined, () => undefined); }
 }
 
 /** Token types of a glossary .tres: standard ones, so every theme colours them. */
@@ -417,7 +551,8 @@ const GLOSSARY_FILE_LEGEND = new vscode.SemanticTokensLegend(['type', 'property'
  */
 function provideGlossaryFileTokens(document) {
   const builder = new vscode.SemanticTokensBuilder(GLOSSARY_FILE_LEGEND);
-  if (!isGlossaryFile(document)) { return builder.build(); }
+  // In the Dialogic Glossary language, its grammar colours the file with the DTL palette.
+  if (document.languageId === 'dtl-glossary' || !isGlossaryFile(document)) { return builder.build(); }
   const type = name => GLOSSARY_FILE_LEGEND.tokenTypes.indexOf(name);
   let depth = 0;
   for (let line = 0; line < document.lineCount; line++) {
@@ -458,6 +593,9 @@ function provideGlossaryFileTokens(document) {
 Object.assign(module.exports, {
   GLOSSARY_FILE_LEGEND,
   provideGlossaryFileTokens,
+  provideGlossaryFileHover,
+  provideGlossaryFileCompletions,
+  applyGlossaryLanguage,
   isGlossaryFile,
   parseGlossaryResource,
   refreshGlossaries,

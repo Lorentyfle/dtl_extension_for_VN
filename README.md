@@ -200,6 +200,19 @@ The words of your Dialogic glossaries (listed in Dialogic's Glossary settings) a
 
 ![A glossary word colored in the text, its entry shown on hover, and Ctrl+Click opening it in the glossary file](https://raw.githubusercontent.com/Lorentyfle/dtl_extension_for_VN/main/assets/glossary.gif)
 
+### Glossary files
+
+The glossary files `project.godot` lists (`dialogic/glossary/glossary_files`) open as **Dialogic Glossary**, but only when the file really is a DialogicGlossary resource (`script_class="DialogicGlossary"`, or Dialogic's `glossary_resource.gd` as its script). Any other `.tres` is left to the Godot extension.
+
+- **Colours:** the DTL palette, like `.dch` files.
+  - Each entry's name, and the alternatives pointing to it, is shown in the entry's own colour, like in a timeline.
+  - `"color": Color(...)` gets a colour swatch and the colour picker.
+- **Hover:** what each field means (`name`, `alternatives`, `title`, `text`, `extra`, `color`, `case_sensitive`, `enabled`, `_translation_id`, `regex_options`) and each resource property (`entries`, `enabled`, `_translation_id`, `_translation_keys`). Hovering an entry's name shows it as the game would: its title in its colour, its text and its other words.
+- **Suggestions:** inside an entry, the fields it doesn't have yet.
+- **Translation id:** with translations on, an entry without a translation id gets a warning and a quick fix (see [Error checking](#error-checking)).
+
+To keep the language another extension gives `.tres` files instead, turn off `dtlReader.glossary.ownLanguage`, then reopen the file. Its colour swatches, entry colours, hover and the translation check stay.
+
 ## Navigation and outline
 
 - **Ctrl+Click** (or F12) to open what a name refers to:
@@ -344,6 +357,7 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.completion.dialogueWords` | on | Suggest words already used while writing dialogue |
 | `dtlReader.completion.bbcode` | `common` | BBCode tags to suggest after `[`: `common`, `all` or `off` |
 | `dtlReader.diagnostics.*` | see [Error checking](#error-checking) | Severity of each check, or `off` |
+| `dtlReader.glossary.ownLanguage` | on | Open the project's glossary files as **Dialogic Glossary** (DTL colours, docs, suggestions) |
 | `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"machine": "#FF8800"}`) |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |

@@ -42,11 +42,8 @@ function provideDchColors(document) {
  * @returns {vscode.ColorInformation[]}
  */
 function provideGlossaryFileColors(document) {
-  const state = require('../state');
-  if (!state.projectRootUri || !(state.cachedGlossaryFiles || []).length) { return []; }
-  const project = require('../project');
-  const isGlossary = state.cachedGlossaryFiles.some(file => project.resolveResourcePath(file).fsPath.toLowerCase() === document.uri.fsPath.toLowerCase());
-  return isGlossary ? provideDchColors(document) : [];
+  // Only a file that is for sure a glossary (listed in project.godot AND a DialogicGlossary resource).
+  return require('./glossary').isGlossaryFile(document) ? provideDchColors(document) : [];
 }
 
 /**

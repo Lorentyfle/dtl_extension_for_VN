@@ -51,6 +51,14 @@ exports.prepare = root => {
     '&"portraits": {}',
     '}',
   ].join('\n') + '\n');
+  // A .tres project.godot lists as a glossary by mistake, but that is NOT a
+  // DialogicGlossary: it must be left alone (no language, no docs).
+  fs.writeFileSync(at('glossaries', 'not_a_glossary.tres'), '[gd_resource type="Resource" format=3]\n\n[resource]\nentries = {\n"Fake": {\n"text": "x"\n}\n}\n');
+  const projectPath = at('project.godot');
+  const projectText = fs.readFileSync(projectPath, 'utf8');
+  const listed = 'glossary/glossary_files=["res://glossaries/world_glossary.tres"]';
+  if (!projectText.includes(listed)) { throw new Error('test-room project.godot changed: update this fixture'); }
+  fs.writeFileSync(projectPath, projectText.replace(listed, 'glossary/glossary_files=["res://glossaries/world_glossary.tres", "res://glossaries/not_a_glossary.tres"]'));
   // A glossary entry added by hand, with no _translation_id.
   const glossaryPath = at('glossaries', 'world_glossary.tres');
   const glossary = fs.readFileSync(glossaryPath, 'utf8');
