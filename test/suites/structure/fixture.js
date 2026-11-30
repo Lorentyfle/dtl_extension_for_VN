@@ -40,6 +40,17 @@ const STRUCTURE = [
 exports.prepare = root => {
   const at = (...parts) => path.join(root, ...parts);
   fs.writeFileSync(at('timelines', 'structure.dtl'), STRUCTURE.join('\n') + '\n');
+  // A character with a prefix and a suffix (custom_info), for their hover docs.
+  fs.writeFileSync(at('characters', 'Quoted.dch'), [
+    '{',
+    '&"display_name": "Quoted",',
+    '&"custom_info": {',
+    '"prefix": "«",',
+    '"suffix": "»"',
+    '},',
+    '&"portraits": {}',
+    '}',
+  ].join('\n') + '\n');
   // A glossary entry added by hand, with no _translation_id.
   const glossaryPath = at('glossaries', 'world_glossary.tres');
   const glossary = fs.readFileSync(glossaryPath, 'utf8');

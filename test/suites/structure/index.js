@@ -24,6 +24,16 @@ exports.run = suite(async () => {
   check('mixedIndent: line 29', same(linesOf('mixedIndent'), [29]), all);
   check('no textReadAsEvent in this timeline', linesOf('textReadAsEvent').length === 0, all);
 
+  // ---- .dch: prefix / suffix in custom_info are documented
+  const dchUri = at('characters', 'Quoted.dch');
+  await vscode.workspace.openTextDocument(dchUri);
+  const hoverText = async (line, character) => ((await vscode.commands.executeCommand('vscode.executeHoverProvider', dchUri, new vscode.Position(line, character))) || [])
+    .map(h => h.contents.map(c => c.value || c).join(' ')).join(' ');
+  const prefixDoc = await hoverText(3, 3);
+  const suffixDoc = await hoverText(4, 3);
+  check('.dch hover: custom_info prefix documented', prefixDoc.includes('Added before everything this character says'), prefixDoc);
+  check('.dch hover: custom_info suffix documented', suffixDoc.includes('Added after everything this character says'), suffixDoc);
+
   // ---- glossary entry without a translation id
   const glossaryUri = at('glossaries', 'world_glossary.tres');
   await vscode.workspace.openTextDocument(glossaryUri);
