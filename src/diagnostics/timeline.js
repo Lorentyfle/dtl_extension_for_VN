@@ -117,8 +117,8 @@ function findUnknownCharacterDiagnostics(document) {
   if (!state.projectRootUri || !state.declaredProjectData.characters) { return []; }
   const knownCharacters = new Set(state.cachedCharacterNames);
   const diagnostics = [];
-  const commandPattern = new RegExp(`^(\\s*(?:join|update|leave)\\s+)(${syntax.CHARACTER_NAME_SOURCE})(\\s*\\(([\\p{L}_][\\p{L}0-9_]*)\\))?`, 'u');
-  const speakerPattern = new RegExp(`^(\\s*)(${syntax.CHARACTER_NAME_SOURCE})(\\s*\\(([\\p{L}_][\\p{L}0-9_]*)\\))?(?=\\s*:)`, 'u');
+  const commandPattern = new RegExp(`^(\\s*(?:join|update|leave)\\s+)(${syntax.CHARACTER_NAME_SOURCE})(\\s*\\((${syntax.PORTRAIT_NAME_SOURCE})\\))?`, 'u');
+  const speakerPattern = new RegExp(`^(\\s*)(${syntax.CHARACTER_NAME_SOURCE})(\\s*\\((${syntax.PORTRAIT_NAME_SOURCE})\\))?(?=\\s*:)`, 'u');
   for (let line = 0; line < document.lineCount; line++) {
     const text = document.lineAt(line).text;
     const commandMatch = text.match(commandPattern);

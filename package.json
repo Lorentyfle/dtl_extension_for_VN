@@ -480,6 +480,66 @@
             "order": 43,
             "markdownDescription": "Style of the custom events' names (`#dtlReader.customEvents.highlight#`)."
           },
+          "dtlReader.diagnostics.textReadAsEvent": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle\u2026\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
+            "order": 44
+          },
+          "dtlReader.diagnostics.inlineComment": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A \"#\" in the middle of a command line: Dialogic only treats a line STARTING with \"#\" as a comment, so the rest is part of the event and breaks it.",
+            "order": 45
+          },
+          "dtlReader.diagnostics.unquotedValue": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A shortcode value without quotes (time=1.5): Dialogic only reads key=\"value\" and silently ignores it.",
+            "order": 46
+          },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
             "enum": ["error", "warning", "information", "hint", "off"],

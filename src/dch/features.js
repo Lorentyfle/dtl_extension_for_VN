@@ -77,7 +77,7 @@ function exportOverrideValue(info) {
 async function collectTimelineMoodUsage(characterName) {
   const usage = new Map();
   if (!state.projectRootUri) { return usage; }
-  const pattern = new RegExp(`^\\s*(?:(?:join|update)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*\\(([\\p{L}_][\\p{L}0-9_]*)\\)`, 'u');
+  const pattern = new RegExp(`^\\s*(?:(?:join|update)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*\\((${syntax.PORTRAIT_NAME_SOURCE})\\)`, 'u');
   let uris = [];
   try { uris = await vscode.workspace.findFiles('**/*.dtl', '**/{.git,.godot,node_modules}/**'); } catch (error) { return usage; }
   for (const uri of uris) {

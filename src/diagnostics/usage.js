@@ -26,7 +26,7 @@ function collectCharacterUsage() {
       if (!usage.has(name)) { usage.set(name, new Set()); }
       if (mood) { usage.get(name).add(mood); }
     };
-    const linePattern = new RegExp(`^\\s*(?:(?:join|update|leave)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*(?:\\(([\\p{L}_][\\p{L}0-9_]*)\\))?`, 'u');
+    const linePattern = new RegExp(`^\\s*(?:(?:join|update|leave)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*(?:\\((${syntax.PORTRAIT_NAME_SOURCE})\\))?`, 'u');
     for (const lines of project.currentTimelineLines().values()) {
       for (const text of lines) {
         const isCommand = /^\s*(?:join|update|leave)\s/.test(text);

@@ -8,6 +8,7 @@ const dch = require('../dch/features');
 const timelineChecks = require('./timeline');
 const flow = require('./flow');
 const usage = require('./usage');
+const lineChecks = require('./lines');
 const csvTranslations = require('../translation/translations');
 
 // =============================================================================
@@ -37,6 +38,9 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unusedCharacter: 'hint',
   unusedPortrait: 'hint',
   unknownId: 'warning',
+  unquotedValue: 'error',
+  inlineComment: 'error',
+  textReadAsEvent: 'error',
 };
 
 /** @type {Record<string, vscode.DiagnosticSeverity>} */
@@ -132,6 +136,9 @@ function updateDiagnostics(document) {
     ...timelineChecks.findUnknownVariableDiagnostics(document),
     ...csvTranslations.findMissingTranslationDiagnostics(document),
     ...flow.findUnreachableDiagnostics(document),
+    ...lineChecks.findTextReadAsEventDiagnostics(document),
+    ...lineChecks.findInlineCommentDiagnostics(document),
+    ...lineChecks.findUnquotedValueDiagnostics(document),
     ...require('../features/custom-events').findUnknownIdDiagnostics(document)
   ];
 

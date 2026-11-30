@@ -24,7 +24,19 @@ const textEffects = require('../docs/text-effects');
  *
  * @type {string}
  */
-const CHARACTER_NAME_SOURCE = '(?:"[^"\\r\\n]+"|\'[^\'\\r\\n]+\'|[\\p{L}_][\\p{L}0-9_]*)';
+// Dialogic: a double-quoted name, or anything but `(`, `:` and spaces
+// (Modules/Text/event_text.gd:40). Single quotes are not quotes for Dialogic.
+// `[`, `]`, `{`, `}`, `#` and `"` are left out of the bare form here so text
+// starting with BBCode or a {variable} isn't taken for a speaker.
+const CHARACTER_NAME_SOURCE = '(?:"[^"\\r\\n]+"|[^\\s(:"\\[\\]{}#]+)';
+
+/**
+ * Regex source fragment matching a portrait (mood) name inside `( )`:
+ * anything but parentheses, like Dialogic's `\((?<portrait>.*)\)`.
+ *
+ * @type {string}
+ */
+const PORTRAIT_NAME_SOURCE = '[^()\\r\\n]+';
 
 /**
  * Strip a leading/trailing matching quote pair from a matched character
@@ -36,7 +48,7 @@ const CHARACTER_NAME_SOURCE = '(?:"[^"\\r\\n]+"|\'[^\'\\r\\n]+\'|[\\p{L}_][\\p{L
  */
 function stripCharacterNameQuotes(token) {
   const quote = token[0];
-  if ((quote === '"' || quote === "'") && token.length >= 2 && token[token.length - 1] === quote) {
+  if (quote === '"' && token.length >= 2 && token[token.length - 1] === quote) { // Dialogic only knows double quotes
     return token.slice(1, -1);
   }
   return token;
@@ -119,7 +131,7 @@ function findCharacterNameAtPosition(document, position) {
     if (position.character < start || position.character > end) { continue; }
     const before = line.slice(0, start);
     const after = line.slice(end);
-    const isSpeaker = /^\s*$/.test(before) && /^\s*(?:\([\p{L}_][\p{L}0-9_]*\)\s*)?:/u.test(after);
+    const isSpeaker = /^\s*$/.test(before) && /^\s*(?:\([^()\r\n]+\)\s*)?:/u.test(after);
     const isCommandArgument = /^\s*(?:join|update|leave)\s+$/.test(before);
     if (isSpeaker || isCommandArgument) {
       return { name: stripCharacterNameQuotes(match[0]), range: new vscode.Range(position.line, start, position.line, end) };
@@ -144,7 +156,7 @@ function findCharacterNameAtPosition(document, position) {
  * @returns {{name: string, mood: string|null} | null}
  */
 function findLineSpeaker(text) {
-  const match = text.match(new RegExp(`^\\s*(${CHARACTER_NAME_SOURCE})\\s*(?:\\(([\\p{L}_][\\p{L}0-9_]*)\\))?\\s*:`, 'u'));
+  const match = text.match(new RegExp(`^\\s*(${CHARACTER_NAME_SOURCE})\\s*(?:\\((${PORTRAIT_NAME_SOURCE})\\))?\\s*:`, 'u'));
   if (!match) { return null; }
   const name = stripCharacterNameQuotes(match[1]);
   return RESERVED_LINE_KEYWORDS.has(name) ? null : { name, mood: match[2] || null };
@@ -375,8 +387,10 @@ function collectDocumentLabels(document) {
  * @type {Set<string>}
  */
 const RESERVED_BRACKET_NAMES = new Set([
-  'wait', 'wait_input', 'audio', 'voice', 'clear',
-  'background', 'style', 'signal', 'text_input', 'end_timeline'
+  'wait', 'wait_input', 'voice', 'clear',
+  'background', 'style', 'signal', 'text_input', 'end_timeline',
+  'save', 'history', // Modules/Save/event_save.gd, Modules/History/event_history.gd
+  'music', 'sound', // the old audio shortcodes, still read by Modules/Audio/event_audio.gd:122-196
 ]);
 
 // =============================================================================
@@ -437,10 +451,11 @@ function computeDialogicEventIndices(lines) {
     previousIndent = indent;
     // An event may continue over the next lines (until an empty line).
     const isShortcode = !!bracketEventName(stripped); // `[b]Hi[/b]` starting a text is not one
-    // Dialogic's condition event: "if"/"elif" alone or followed by a space, or anything starting with "else".
-    const isCondition = /^(?:(?:if|elif)(?: |$)|else)/.test(stripped);
-    const keyword = (stripped.match(/^([a-z_]+)(?: |$)/) || [])[1];
-    const isText = !isShortcode && !isCondition && !/^[#-]/.test(stripped) && !(keyword && RESERVED_LINE_KEYWORDS.has(keyword));
+    // The event Dialogic gives the line, by its own is_valid_event() tests
+    // (start of the line, no word boundary: "settle" is a set, "elsewhere" an else).
+    const claim = isShortcode ? null : require('./dialogic-lines').claimOf(stripped);
+    const isCondition = !!claim && ['if', 'elif', 'else'].includes(claim.event);
+    const isText = !isShortcode && !claim;
     let content = stripped;
     const isFull = () => (isShortcode ? content.split('#id:')[0].trim().endsWith(']') : !(isText && content.endsWith('\\')));
     while (!isFull() && line + 1 < lines.length) {
@@ -451,7 +466,7 @@ function computeDialogicEventIndices(lines) {
       content += '\n' + next;
     }
     count++;
-    previousWasOpener = isCondition || stripped.startsWith('-');
+    previousWasOpener = isCondition || (!!claim && claim.event === 'choice');
   }
   return indices;
 }
@@ -468,9 +483,8 @@ function computeDialogicEventIndices(lines) {
  * @returns {string}
  */
 function formatCharacterName(name) {
-  if (!/[^\p{L}0-9_]/u.test(name)) { return name; }
-  const quote = name.includes('"') ? "'" : '"';
-  return `${quote}${name}${quote}`;
+  if (!/[\s(:"\[\]{}#]/u.test(name)) { return name; }
+  return `"${name}"`; // Dialogic only knows double quotes
 }
 
 // =============================================================================
@@ -525,6 +539,7 @@ function findUnclosedTag(text) {
 Object.assign(module.exports, {
   bracketEventName,
   CHARACTER_NAME_SOURCE,
+  PORTRAIT_NAME_SOURCE,
   stripCharacterNameQuotes,
   splitCommandArguments,
   extractCharacterNamePrefix,

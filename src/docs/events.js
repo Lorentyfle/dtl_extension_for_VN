@@ -110,7 +110,7 @@ const DTL_ENTRIES = [
     type: 'bracket',
     syntax: '[wait ...]',
     description: 'Pauses the progress of the timeline for a given amount of time.',
-    example: '[wait 1.5] [wait time="1.0"]',
+    example: '[wait time="1.5"]',
     variables: {
       // variable_name : documentation
       'time': 'Duration of the wait in seconds.',
@@ -163,7 +163,7 @@ const DTL_ENTRIES = [
       "portraits":"Wether to clear the portraits (true by default)",
       "music":"Wether to clear the audio (true by default)",
       "background":"Wether to clear the background (true by default)",
-      "position":"Wether to clear character position (true by default)",
+      "positions":"Wether to clear the character positions (true by default)",
       "style":"Wether to clear the style (true by default)",
     }
   },
