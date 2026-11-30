@@ -291,8 +291,10 @@ function createSetValueItems(beforeCursor) {
   if (type === 'bool') {
     add('true', 'true', 'bool', vscode.CompletionItemKind.Keyword);
     add('false', 'false', 'bool', vscode.CompletionItemKind.Keyword);
+    add('regex()', new vscode.SnippetString('regex(${1:{text\\}}, "${2:pattern}")'), 'Dialogic\'s regex(text, pattern): whether the text matches (subsystem_expression.gd d_regex)', vscode.CompletionItemKind.Function);
   } else if (type === 'int' || type === 'float') {
     add('random number', new vscode.SnippetString('range(${1:1}, ${2:10}).pick_random()'), 'Dialogic\'s random number: range(min, max).pick_random()', vscode.CompletionItemKind.Snippet);
+    add('len()', new vscode.SnippetString('len(${1:{variable\\}})'), 'Dialogic\'s len(): the length of a text or an array (subsystem_expression.gd d_len)', vscode.CompletionItemKind.Function);
   } else if (type === 'String') {
     add('"text"', new vscode.SnippetString('"$1"'), 'a text value', vscode.CompletionItemKind.Snippet);
   }

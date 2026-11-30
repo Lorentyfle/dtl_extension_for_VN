@@ -17,7 +17,8 @@ exports.run = suite(async () => {
   check('badCondition: lines 3, 5, 7, 21, 25', same(linesOf('badCondition'), [3, 5, 7, 21, 25]), all);
   check('badCondition line 7 points to the missing braces', all.some(d => d.line === 7 && d.message.includes('{chapter}')), all);
   check('emptyCondition: line 9', same(linesOf('emptyCondition'), [9]), all);
-  check('badSet: lines 11, 12, 13, 14', same(linesOf('badSet'), [11, 12, 13, 14]), all);
+  check('badSet: lines 11, 12, 13, 14, 37', same(linesOf('badSet'), [11, 12, 13, 14, 37]), all);
+  check('review regressions: lines 31-36 and 38 have no problem', !all.some(d => [31, 32, 33, 35, 36, 38].includes(d.line)), all);
   check('badSet line 11 suggests quotes', all.some(d => d.line === 11 && d.message.includes('"Bob"')), all);
   check('unknownDoCall: line 16', same(linesOf('unknownDoCall'), [16]), all);
   check('textInputVariable: line 18', same(linesOf('textInputVariable'), [18]), all);

@@ -38,6 +38,15 @@ const LINES = [
   '\tTestCharacter: h',                          // 28
   'set {answer} += "!"',                         // 29 ok
   'TestCharacter: {Global.MAX_HEARTS * 2} max',  // 30 ok
+  // Review regressions (valid Dialogic that must not be flagged):
+  'set {answer} = chapter',                      // 31 ok: a bare variable path is looked up first
+  'do Global.obj.method()',                      // 32 ok: an object chain (not checked)
+  'if Global.has_method("x"):',                  // 33 ok: an inherited Object method
+  '\tTestCharacter: i',                          // 34
+  '[text_input text="?" var="Global.state"]',    // 35 ok: an autoload property
+  'set {chapter} = 5.',                          // 36 ok: "5." is a float
+  'set {answer} += {Mamamya}',                   // 37 badSet: += on a text needs a "text" literal
+  'set {chapter} += "5"',                        // 38 ok: "5" is a valid float for Dialogic
 ];
 
 exports.prepare = root => {

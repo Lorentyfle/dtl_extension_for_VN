@@ -49,10 +49,32 @@ function projectContext() {
       const symbols = state.cachedAutoloadSymbols.get(autoload);
       if (!symbols) { return undefined; } // an addon's autoload, not read: can't be checked
       const found = autoloads.findAutoloadMember(symbols, member);
-      return found ? found.kind : null;
+      if (found) { return found.kind; }
+      if (symbols.signals && symbols.signals.has(member)) { return 'signal'; }
+      if (symbols.classes && symbols.classes.has(member)) { return 'class'; }
+      // Inherited members: only Node / Object / RefCounted ones are known here;
+      // a script extending anything else (a parent script, Control...) can't be checked.
+      const base = symbols.extendsName || 'RefCounted';
+      if (!['Node', 'Object', 'RefCounted'].includes(base)) { return undefined; }
+      return ENGINE_MEMBERS.has(member) ? 'function' : null;
     },
   };
 }
+
+/** Members every autoload has (Godot's Object and Node), so never reported as missing. */
+const ENGINE_MEMBERS = new Set([
+  // Object
+  'call', 'call_deferred', 'callv', 'connect', 'disconnect', 'emit_signal', 'get', 'set', 'set_deferred', 'get_class', 'is_class', 'has_method',
+  'has_signal', 'is_connected', 'notification', 'get_meta', 'set_meta', 'has_meta', 'remove_meta', 'get_property_list', 'get_method_list',
+  'get_signal_list', 'get_script', 'set_script', 'free', 'get_instance_id', 'is_queued_for_deletion', 'property_list_changed', 'to_string', 'tr', 'tr_n',
+  'get_indexed', 'set_indexed', 'script_changed',
+  // Node
+  'name', 'owner', 'process_mode', 'unique_name_in_owner', 'scene_file_path', 'add_child', 'remove_child', 'get_child', 'get_children', 'get_child_count',
+  'get_node', 'get_node_or_null', 'has_node', 'find_child', 'find_children', 'get_parent', 'get_tree', 'get_viewport', 'get_window', 'is_inside_tree',
+  'is_node_ready', 'queue_free', 'get_path', 'get_index', 'move_child', 'reparent', 'set_process', 'set_physics_process', 'set_process_input',
+  'is_processing', 'add_to_group', 'remove_from_group', 'is_in_group', 'get_groups', 'duplicate', 'print_tree', 'propagate_call', 'ready', 'tree_entered',
+  'tree_exiting', 'tree_exited', 'child_entered_tree', 'child_exiting_tree', 'renamed',
+]);
 
 /** The diagnostic code of a problem found in a context. */
 const codeFor = (problem, fallback) => (problem.kind === 'unknownMember' ? 'unknownVariable' : fallback);
@@ -139,7 +161,9 @@ function findExpressionDiagnostics(document) {
 
     // ---- do Autoload.method(...)
     if (kind === 'do') {
-      const call = /^do\s+([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)/.exec(text.slice(event.indent.length));
+      // Autoload.method( only: event_call.gd takes everything up to the last "." as
+      // an object path (do Global.obj.method() walks properties), not checked here.
+      const call = /^do\s+([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:\(|$))/.exec(text.slice(event.indent.length));
       if (call && context.isAutoload(call[1])) {
         const memberKind = context.autoloadMember(call[1], call[2]);
         const start = event.indent.length + call[0].length - call[2].length;
@@ -147,6 +171,28 @@ function findExpressionDiagnostics(document) {
           report('unknownDoCall', event.line, start, start + call[2].length, `The autoload ${call[1]} has no function "${call[2]}": the do call fails in the game.`);
         } else if (memberKind && memberKind !== 'function') {
           report('unknownDoCall', event.line, start, start + call[2].length, `${call[1]}.${call[2]} is a ${memberKind}, not a function: do can only call a function.`);
+        }
+        // The arguments (event_call.gd from_text): a literal str_to_var() reads
+        // is passed as it is; anything else is evaluated as an expression.
+        const open = text.indexOf('(', event.indent.length + call[0].length);
+        const close = open === -1 ? -1 : matchingParen(text, open);
+        if (open !== -1 && close !== -1) {
+          const args = splitArguments(text.slice(open + 1, close)).map(arg => ({ ...arg, start: arg.start + open + 1 }));
+          for (const arg of args) {
+            if (isGodotLiteral(arg.text)) { continue; }
+            const result = expression.checkExpression(arg.text, context);
+            reportAll(result.problems, event.line, arg.start, 'badExpression', 'This argument is evaluated as an expression and fails (the function gets null): ');
+          }
+          const symbols = state.cachedAutoloadSymbols.get(call[1]);
+          const info = memberKind === 'function' && symbols && symbols.functions.get(call[2]);
+          if (info) {
+            const params = splitArguments(info.params).map(param => param.text).filter(Boolean);
+            const required = params.filter(param => !param.includes('=')).length;
+            if (args.length > params.length || args.length < required) {
+              report('unknownDoCall', event.line, open, close + 1,
+                `${call[1]}.${call[2]}(${info.params}) takes ${required === params.length ? params.length : `${required} to ${params.length}`} argument${params.length === 1 ? '' : 's'}, not ${args.length}: the call fails in the game.`);
+            }
+          }
         }
       } else if (call && state.cachedAutoloadNames.size > 0 && !context.isAutoload(call[1])) { // event_call.gd calls autoloads only
         const start = event.indent.length + call[0].indexOf(call[1]);
@@ -157,8 +203,9 @@ function findExpressionDiagnostics(document) {
     // ---- [text_input var="..."]
     if (event.isShortcode && /^\[text_input\b/.test(event.stripped) && state.declaredProjectData.variables) {
       const variable = /\bvar\s*=\s*"([^"]*)"/.exec(text);
-      if (variable && variable[1] && !variable[1].includes('{')) {
-        const name = variable[1].replace(/^\{|\}$/g, '');
+      const name = variable ? variable[1].trim().replace(/^\{|\}$/g, '') : '';
+      // An autoload's property is accepted too (subsystem_variables.gd set_variable).
+      if (name && !name.includes('{') && !context.isAutoload(name.split('.')[0])) {
         if (!variableNode(name)) {
           const start = variable.index + variable[0].indexOf('"') + 1;
           report('textInputVariable', event.line, start, start + variable[1].length,
@@ -220,11 +267,14 @@ function findExpressionDiagnostics(document) {
     }
     // event_variable.gd from_text: how Dialogic classifies the value.
     let valueType;
-    if (value.startsWith('"') && value.endsWith('"') && (value.match(/"/g) || []).length - (value.match(/\\"/g) || []).length === 2) { valueType = 'String'; }
+    let quoted = false; // a "text" literal (event_variable.gd VarValueType.STRING)
+    if (value.startsWith('"') && value.endsWith('"') && (value.match(/"/g) || []).length - (value.match(/\\"/g) || []).length === 2) { valueType = 'String'; quoted = true; }
     else if (value.startsWith('{') && value.endsWith('}') && (value.match(/\{/g) || []).length === 1) { valueType = context.variableType(value.slice(1, -1).trim()) || 'any'; }
     else if (value === 'true' || value === 'false') { valueType = 'bool'; }
     else if (value.startsWith('range(') && value.endsWith(').pick_random()')) { valueType = 'int'; }
-    else if (/^-?\d+(?:\.\d+)?(?:e-?\d+)?$/i.test(value)) { valueType = 'number'; }
+    else if (/^-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?$/i.test(value)) { valueType = 'number'; } // String.is_valid_float(): "5." too
+    // A bare variable path: get_variable() looks it up as a variable first (subsystem_variables.gd).
+    else if (/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(value) && variableNode(value)) { valueType = context.variableType(value) || 'any'; }
     else {
       const result = expression.checkExpression(value, context);
       const bareWord = /^[A-Za-z_][A-Za-z0-9_ ]*$/.test(value) && !context.isAutoload(value.split('.')[0]);
@@ -242,14 +292,75 @@ function findExpressionDiagnostics(document) {
         report('badSet', line, indent, lineEnd, `"${operation}" on a bool: Dialogic needs numbers and sets nothing (event_variable.gd _execute).`);
       } else if (targetType === 'String') {
         if (operation !== '+=') { report('badSet', line, indent, lineEnd, `"${operation}" on a text variable: Dialogic needs numbers and sets nothing.`); }
-        else if (valueType !== 'String') { report('badSet', line, valueStart, lineEnd, '"+=" on a text variable adds only a text in quotes: anything else makes Dialogic set nothing.'); }
-      } else if ((targetType === 'int' || targetType === 'float') && (valueType === 'String' || valueType === 'bool')) {
+        else if (!quoted) { report('badSet', line, valueStart, lineEnd, '"+=" on a text variable adds only a text in quotes: anything else makes Dialogic set nothing.'); }
+      } else if ((targetType === 'int' || targetType === 'float') && ((valueType === 'String' && !(quoted && /^"\s*-?(?:\d+\.?\d*|\.\d+)\s*"$/.test(value))) || valueType === 'bool')) { // "5" is a number for is_valid_float
         report('badSet', line, valueStart, lineEnd, `"${operation}" on a number with a ${valueType === 'bool' ? 'bool' : 'text'}: Dialogic needs two numbers and sets nothing.`);
       }
     }
   }
 
   return diagnostics;
+}
+
+/**
+ * Whether Godot's str_to_var() reads an argument as a value (then Dialogic
+ * passes it as it is): a number, a quoted text, true / false / null, an
+ * array, or a built-in constructor of literals.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isGodotLiteral(text) {
+  const value = text.trim();
+  return /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || /^"(?:[^"\\]|\\.)*"$/.test(value) || /^'(?:[^'\\]|\\.)*'$/.test(value)
+    || /^(?:true|false|null|inf|nan)$/.test(value) || /^&"/.test(value) || /^\^"/.test(value)
+    || (/^\[.*\]$/.test(value) && !value.includes('{')) || /^[A-Z][A-Za-z0-9]*\([\d\s.,-]*\)$/.test(value);
+}
+
+/**
+ * Split a parameter or argument list at its top-level commas.
+ *
+ * @param {string} text
+ * @returns {{text: string, start: number}[]}
+ */
+function splitArguments(text) {
+  const parts = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let index = 0; index <= text.length; index++) {
+    const char = text[index];
+    if (index < text.length && quote) { if (char === quote && text[index - 1] !== '\\') { quote = ''; } continue; }
+    if (char === '"' || char === "'") { quote = char; continue; }
+    if (char === '(' || char === '[' || char === '{') { depth++; continue; }
+    if (char === ')' || char === ']' || char === '}') { depth--; continue; }
+    if (index === text.length || (char === ',' && depth === 0)) {
+      const part = text.slice(start, index);
+      const trimmed = part.trim();
+      if (trimmed !== '') { parts.push({ text: trimmed, start: start + part.indexOf(trimmed) }); }
+      start = index + 1;
+    }
+  }
+  return parts;
+}
+
+/**
+ * The `)` closing the `(` at `open` (quotes skipped), or -1.
+ *
+ * @param {string} text
+ * @param {number} open
+ * @returns {number}
+ */
+function matchingParen(text, open) {
+  let depth = 0;
+  let quote = '';
+  for (let index = open; index < text.length; index++) {
+    const char = text[index];
+    if (quote) { if (char === quote && text[index - 1] !== '\\') { quote = ''; } continue; }
+    if (char === '"' || char === "'") { quote = char; continue; }
+    if (char === '(') { depth++; } else if (char === ')') { depth--; if (depth === 0) { return index; } }
+  }
+  return -1;
 }
 
 /**

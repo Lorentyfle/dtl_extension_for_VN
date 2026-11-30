@@ -47,6 +47,8 @@ const DTL_ENTRIES = [
       'pos': 'Position of the character. X and Y can be specified as relative values, percentages, or pixels, for example: x0.5 y1 or x100px y1%. The position is relative to the viewport and defines the portrait origin, usually its bottom center.',
       'size': 'Size of the character. X and Y can be specified as relative values, percentages, or pixels, for example: x0.5 y1 or x100px y1%.',
       'rot': 'Rotation of the character in degrees. The portrait rotates around its origin, usually its bottom center.',
+      'position': 'Same as pos (Modules/Character/subsystem_containers.gd accepts both).',
+      'rotation': 'Same as rot.',
     },
     variables: {
       // variable_name : documentation
@@ -55,6 +57,9 @@ const DTL_ENTRIES = [
       'wait': 'Whether to wait for the animation to finish before continuing. Only used when an animation is set.',
       'mirrored': 'Whether to mirror the character sprite horizontally.',
       'z_index': "Controls the character draw order. Higher values appear in front of lower values. This uses Dialogic's character sorting rather than Godot's z-index.",
+      'repeat': 'Number of times to play the animation.',
+      'fade': 'Name of the crossfade animation used for the portrait (a crossfade animation, e.g. "Fade Cross").',
+      'fade_length': 'Duration of the portrait fade in seconds.',
       'extra_data': "Additional data passed to the character portrait. For LayeredSprite2D portraits, this can be used to change elements, for example: set Arm/Happy. The path after \"set \" is autocompleted from the character's LayeredPortrait scene.",
     }
   },
@@ -69,6 +74,8 @@ const DTL_ENTRIES = [
       'pos': 'Position of the character. X and Y can be specified as relative values, percentages, or pixels, for example: x0.5 y1 or x100px y1%. The position is relative to the viewport and defines the portrait origin, usually its bottom center.',
       'size': 'Size of the character. X and Y can be specified as relative values, percentages, or pixels, for example: x0.5 y1 or x100px y1%.',
       'rot': 'Rotation of the character in degrees. The portrait rotates around its origin, usually its bottom center.',
+      'position': 'Same as pos (Modules/Character/subsystem_containers.gd accepts both).',
+      'rotation': 'Same as rot.',
     },
     variables: {
       // variable_name : documentation
@@ -132,9 +139,44 @@ const DTL_ENTRIES = [
   {
     name: 'audio',
     type: 'command',
-    syntax: 'audio KIND "path"',
-    description: 'Adds an audio event, kind is the kind of audio used, for example music. It was set inside Dialogic.',
-    example: 'audio music "res://assets/ost/my_music.mp3"'
+    syntax: 'audio [channel] "path" [...]',
+    description: 'Plays an audio file on a channel (Dialogic Settings > Audio: music, sound...). Without a channel, it plays once as a sound effect. `audio music` with no path stops the channel (`audio music -` too).',
+    example: 'audio music "res://assets/ost/my_music.mp3" [fade="2.0"]',
+    variables: {
+      // Modules/Audio/event_audio.gd get_shortcode_parameters() (a project's own Dialogic may add more: read from it)
+      'fade': 'Fade-in length in seconds (and the fade-out of what played before, unless a fade out is set).',
+      'volume': 'Volume in dB.',
+      'bus': 'Audio bus to play on.',
+      'loop': 'Whether it loops (the channel\'s default otherwise).',
+      'sync': 'Another channel to start in sync with (at the same playback position).',
+    }
+  },
+  {
+    name: 'save',
+    type: 'bracket',
+    syntax: '[save ...]',
+    description: 'Saves the game in a save slot (Modules/Save/event_save.gd).',
+    example: '[save slot="Autosave"]',
+    variables: {
+      'slot': 'Name of the save slot. Empty: the default slot.',
+    }
+  },
+  {
+    name: 'history',
+    type: 'bracket',
+    syntax: '[history ...]',
+    description: 'Clears, pauses or resumes the History (Modules/History/event_history.gd).',
+    example: '[history action="pause"]',
+    variables: {
+      'action': 'clear, pause or resume (start is the same as resume). pause by default.',
+    }
+  },
+  {
+    name: 'setting',
+    type: 'command',
+    syntax: 'setting "name" = value',
+    description: 'Changes one of Dialogic\'s settings for this game (Modules/Settings/event_setting.gd): `setting "text_speed" = 0.5`. `setting reset "name"` puts one back to its default, `setting reset` all of them.',
+    example: 'setting "text_speed" = 0.5'
   },
   {
     name: 'voice',
@@ -338,12 +380,30 @@ const DTL_MOVE_TRANS = [
  *
  * @type {Record<string, Record<string, string[]>>}
  */
+/** Crossfade animations (a join / update `fade`), e.g. Modules/Character/DefaultAnimations/fade_in_out.gd "fade cross". */
+const DTL_ANIMATION_CROSSFADE = [
+  "Fade Cross",
+];
+
 const DTL_ATTRIBUTE_VALUE_SUGGESTIONS = {
-  join: { animation: DTL_ANIMATION_JOIN },
-  update: { animation: DTL_ANIMATION_UPDATE, move_trans: DTL_MOVE_TRANS, move_ease: DTL_MOVE_EASE },
+  join: { animation: DTL_ANIMATION_JOIN, fade: DTL_ANIMATION_CROSSFADE },
+  update: { animation: DTL_ANIMATION_UPDATE, move_trans: DTL_MOVE_TRANS, move_ease: DTL_MOVE_EASE, fade: DTL_ANIMATION_CROSSFADE },
   leave: { animation: DTL_ANIMATION_LEAVE },
   background: { transition: DTL_TRANSITION },
+  history: { action: ['clear', 'pause', 'resume'] },
 };
+
+/**
+ * A choice's options, in the `[...]` after its `|` (Modules/Choice/event_choice.gd:109-116).
+ *
+ * @type {Record<string, string>}
+ */
+const DTL_CHOICE_OPTIONS = {
+  'else': 'What happens when the choice\'s [if] condition is false: default (Dialogic Settings > Choices), hide (not shown) or disable (shown greyed out).',
+  'alt_text': 'The text shown instead when the condition is false and the choice is disabled.',
+  'extra_data': 'Extra data passed to the choice button (any other key=value pairs too), for your own choice layout.',
+};
+const DTL_CHOICE_OPTION_VALUES = { 'else': ['default', 'hide', 'disable'] };
 
 /**
  * File extensions (lowercase, no dot) Godot can load for each kind of
@@ -379,6 +439,12 @@ const DTL_PATH_ATTRIBUTES = {
 Object.assign(module.exports, {
   DTL_ENTRIES,
   DTL_POSITIONS,
+  DTL_ANIMATION_JOIN,
+  DTL_ANIMATION_LEAVE,
+  DTL_ANIMATION_UPDATE,
+  DTL_ANIMATION_CROSSFADE,
+  DTL_CHOICE_OPTIONS,
+  DTL_CHOICE_OPTION_VALUES,
   DTL_ATTRIBUTE_VALUE_SUGGESTIONS,
   RESOURCE_EXTENSIONS,
   DTL_PATH_ATTRIBUTES,

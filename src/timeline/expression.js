@@ -72,7 +72,8 @@ function tokenize(source) {
       index = at + 1;
       continue;
     }
-    const number = /^(?:0x[0-9A-Fa-f_]+|0b[01_]+|(?:\d[\d_]*)?\.?\d[\d_]*(?:[eE][+-]?\d+)?)/.exec(source.slice(index));
+    // 12, 1.5, 5. (Godot reads "5." as 5.0), .5, 1e3, 0x1F, 0b101.
+    const number = /^(?:0x[0-9A-Fa-f_]+|0b[01_]+|\d[\d_]*(?:\.(?![A-Za-z_])[\d_]*)?(?:[eE][+-]?\d+)?|\.\d[\d_]*(?:[eE][+-]?\d+)?)/.exec(source.slice(index));
     if (number && number[0] && /[\d]/.test(number[0][0] === '.' ? number[0][1] || '' : number[0][0])) {
       tokens.push({ kind: 'number', text: number[0], start: index, end: index + number[0].length });
       index += number[0].length;
@@ -240,6 +241,7 @@ function checkExpression(source, context) {
       next();
       if (token.text === 'true' || token.text === 'false') { return { type: 'bool', start: token.start, end: token.end }; }
       if (token.text === 'null') { return { type: 'null', start: token.start, end: token.end }; }
+      if (token.text === 'self') { return { type: 'any', start: token.start, end: token.end }; } // Dialogic's expression subsystem (the base instance)
       if (GLOBAL_CONSTANTS.has(token.text)) { return { type: 'float', start: token.start, end: token.end }; }
       if (context.isAutoload(token.text)) { return { type: 'any', start: token.start, end: token.end, autoload: token.text, chain: [token.text] }; }
       if (isOp('(')) {

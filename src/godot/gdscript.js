@@ -161,7 +161,7 @@ function parseGdEnumBody(bodyLines) {
  * @returns {GdScriptSymbols}
  */
 function parseGdScript(text) {
-  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map() };
+  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map(), signals: new Set(), classes: new Set(), extendsName: '' };
   const lines = text.split(/\r?\n/);
   let pendingDocLines = [];
   let seenMember = false;
@@ -208,8 +208,13 @@ function parseGdScript(text) {
 
     if (/^(?:extends|class_name)\b/.test(code)) {
       if (pendingDocLines.length > 0 && !symbols.doc) { symbols.doc = takeDoc(); }
+      const base = code.match(/^extends\s+("?[^"\s]+"?)/);
+      if (base) { symbols.extendsName = base[1].replace(/"/g, ''); } // what the script inherits from (members not listed here)
       continue;
     }
+    // Signals and inner classes are members too (not documented here, but they exist).
+    const signalOrClass = code.match(/^(signal|class)\s+([A-Za-z_][A-Za-z0-9_]*)/);
+    if (signalOrClass) { (signalOrClass[1] === 'signal' ? symbols.signals : symbols.classes).add(signalOrClass[2]); }
 
     const funcMatch = code.match(/^(static\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/);
     if (funcMatch) {

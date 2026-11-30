@@ -541,6 +541,7 @@ Object.assign(module.exports, {
   createCharacterCompletion,
   getCurrentBracketToken,
   createAttributeCompletion,
+  createValueCompletion,
   createWordSuggestions,
   createLabelCompletion,
   createTimelineCompletion,
