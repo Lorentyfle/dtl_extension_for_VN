@@ -100,6 +100,13 @@
           "end": "\\}",
           "endCaptures": { "0": { "name": "punctuation.definition.variable.end.dtl" } },
           "patterns": [
+            { "comment": "2.4.0+: a {...} inside a {...} ({1+{coins}}): Dialogic replaces the inner one first, then evaluates the outer one.", "include": "#variables" },
+            { "include": "#strings" },
+            { "name": "constant.numeric.dtl", "match": "(?<![A-Za-z0-9_])-?\\d+(?:\\.\\d+)?" },
+            { "name": "keyword.control.flow.dtl", "match": "\\b(?:and|or|not|in)\\b" },
+            { "name": "constant.language.boolean.dtl", "match": "\\b(?:true|false|null)\\b" },
+            { "name": "support.function.dtl", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()" },
+            { "name": "keyword.operator.dtl", "match": "==|!=|>=|<=|&&|\\|\\||\\*\\*|[-+*/%<>!]" },
             { "name": "punctuation.accessor.dtl", "match": "\\." },
             { "name": "variable.other.property.dtl", "match": "[A-Za-z_][A-Za-z0-9_]*" }
           ]

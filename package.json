@@ -895,6 +895,146 @@
             "description": "With translations on, a glossary entry without a translation id (or a glossary without one): Dialogic never translates it.",
             "order": 57
           },
+          "dtlReader.diagnostics.badExpression": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An expression in a text's {...} that fails in the game (shown as <NOT FOUND>): a syntax error, an unknown name, a bool or a text in arithmetic (1 + a bool), braces nested more than one level.",
+            "order": 58
+          },
+          "dtlReader.diagnostics.badCondition": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An if / elif / choice [if] condition that fails in the game and counts as false: a single =, a missing and / or, an unknown name (a variable without braces), a bool in arithmetic...",
+            "order": 59
+          },
+          "dtlReader.diagnostics.badSet": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A set that sets nothing in the game: == instead of =, no value, an unquoted text (read as an expression), += on a bool, += on a text with anything but a text in quotes...",
+            "order": 60
+          },
+          "dtlReader.diagnostics.emptyCondition": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An if / elif / [if] with no condition: Dialogic treats it as true.",
+            "order": 61
+          },
+          "dtlReader.diagnostics.singleValueRange": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "hint",
+            "description": "range(a, b) giving a single value (the end isn't included): almost always a typo.",
+            "order": 62
+          },
+          "dtlReader.diagnostics.unknownDoCall": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "do on an autoload function that doesn't exist (or on something that isn't an autoload).",
+            "order": 63
+          },
+          "dtlReader.diagnostics.textInputVariable": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "[text_input var=\"...\"] naming a variable project.godot doesn't declare: Dialogic refuses to set it.",
+            "order": 64
+          },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
             "enum": ["error", "warning", "information", "hint", "off"],
