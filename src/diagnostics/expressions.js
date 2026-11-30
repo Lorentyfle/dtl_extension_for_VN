@@ -61,8 +61,21 @@ function projectContext() {
       // its methods (set_, get_, is_, rpc...), is never reported.
       return ENGINE_MEMBERS.has(member) || ENGINE_MEMBER_PREFIX.test(member) ? 'function' : null;
     },
+    enumHasValue: (autoload, enumName, value) => {
+      const symbols = state.cachedAutoloadSymbols.get(autoload);
+      const enumInfo = symbols && symbols.enums.get(enumName);
+      if (!enumInfo || value.startsWith('_')) { return undefined; } // not an enum (or not read), or a "_" value (left out of the list): nothing to check
+      // An enum is also a Dictionary in Godot: State.keys(), State.size()... are fine.
+      return enumInfo.values.some(entry => entry.name === value) || DICTIONARY_METHODS.has(value);
+    },
   };
 }
+
+/** Methods of a Dictionary, which a GDScript enum also is (Global.State.keys()). */
+const DICTIONARY_METHODS = new Set(['keys', 'values', 'size', 'has', 'has_all', 'get', 'find_key', 'is_empty', 'duplicate', 'hash', 'is_read_only',
+  'merge', 'merged', 'recursive_equal', 'is_same_typed', 'is_same_typed_key', 'is_same_typed_value', 'is_typed', 'is_typed_key', 'is_typed_value',
+  'get_typed_key', 'get_typed_value', 'get_typed_key_builtin', 'get_typed_value_builtin', 'get_typed_key_class_name', 'get_typed_value_class_name',
+  'get_typed_key_script', 'get_typed_value_script', 'make_read_only', 'sort', 'set', 'erase', 'clear', 'assign', 'get_or_add']);
 
 /** Members every autoload has (Godot's Object and Node), so never reported as missing. */
 const ENGINE_MEMBERS = new Set([

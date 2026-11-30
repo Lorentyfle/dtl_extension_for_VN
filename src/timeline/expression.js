@@ -107,6 +107,7 @@ function tokenize(source) {
  * @property {(path: string) => (string | null | undefined)} variableType - a Dialogic variable's type ('int', 'float', 'bool', 'String'...), null when its type isn't known, undefined when it isn't a variable
  * @property {(name: string) => boolean} isAutoload
  * @property {(autoload: string, member: string) => (string | null | undefined)} autoloadMember - its kind, null when it has no such member, undefined when it can't be checked
+ * @property {(autoload: string, enumName: string, value: string) => (boolean | undefined)} [enumHasValue] - whether an autoload's enum has this value, undefined when it isn't a known enum
  *
  * @typedef {{message: string, start: number, end: number, kind?: string}} ExpressionProblem
  */
@@ -213,6 +214,9 @@ function checkExpression(source, context) {
         if (value.autoload && value.chain && value.chain.length === 1) {
           const kind = context.autoloadMember(value.autoload, member.text);
           if (kind === null) { problems.push({ message: `"${member.text}" is not a variable, constant, enum or function of the autoload ${value.autoload}`, start: member.start, end: member.end, kind: 'unknownMember' }); }
+        } else if (value.autoload && value.chain && value.chain.length === 2 && context.enumHasValue) {
+          // Global.State.IDLE: a value of the autoload's enum.
+          if (context.enumHasValue(value.autoload, value.chain[1], member.text) === false) { problems.push({ message: `"${member.text}" is not a value of the enum ${value.autoload}.${value.chain[1]}`, start: member.start, end: member.end, kind: 'unknownMember' }); }
         }
         value = { type: 'any', start: value.start, end: member.end, autoload: value.autoload, chain: value.chain ? [...value.chain, member.text] : null };
       } else if (isOp('(')) {

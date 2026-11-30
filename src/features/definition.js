@@ -119,7 +119,8 @@ async function autoloadDefinition(reference) {
   }
   const member = autoloads.findAutoloadMember(symbols, memberName);
   if (!member || typeof member.info.line !== 'number') { return undefined; }
-  const uri = project.resolveResourcePath(symbols.scriptPath);
+  // An enum alias (const X = Owner.Enum) is defined in its owner's script.
+  const uri = project.resolveResourcePath(member.info.scriptPath || symbols.scriptPath);
   let line = member.info.line;
   let character = 0;
   try {

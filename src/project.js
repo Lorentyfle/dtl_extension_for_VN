@@ -216,15 +216,20 @@ async function readProjectGodotData() {
 async function refreshAutoloadSymbols(autoloadPaths) {
   const includeAddons = vscode.workspace.getConfiguration('dtlReader').get('includeAddonAutoloads', false);
   const symbolsByGlobal = new Map();
-  for (const [name, path] of autoloadPaths) {
+  // Godot 4.4+ often writes an autoload as `uid://...`: find the files first.
+  const uidPaths = await resolveUids([...autoloadPaths.values()].filter(path => path.startsWith('uid://')));
+  for (const [name, declared] of autoloadPaths) {
+    const path = declared.startsWith('uid://') ? uidPaths.get(declared) : declared;
+    if (!path) { continue; } // a uid no file of the project has: nothing to read
     if (!includeAddons && /^res:\/\/addons\//i.test(path)) { continue; }
     try {
       let scriptPath = path;
       let scenePath = null;
       if (path.toLowerCase().endsWith('.tscn')) {
-        const sceneBytes = await vscode.workspace.fs.readFile(resolveResourcePath(path));
+        const sceneText = Buffer.from(await vscode.workspace.fs.readFile(resolveResourcePath(path))).toString('utf8');
         scenePath = path;
-        scriptPath = resources.extractSceneRootScriptPath(Buffer.from(sceneBytes).toString('utf8'));
+        scriptPath = resources.extractSceneRootScriptPath(sceneText);
+        if (scriptPath && scriptPath.startsWith('uid://')) { scriptPath = (await resolveUids([scriptPath])).get(scriptPath) || null; }
         if (!scriptPath) { continue; } // root node has no (external) script - nothing to expose
       }
       if (!scriptPath.toLowerCase().endsWith('.gd')) { continue; } // e.g. a binary .scn, or a C# script
@@ -234,7 +239,141 @@ async function refreshAutoloadSymbols(autoloadPaths) {
       console.error(`DTL Reader: autoload "${name}" declares "${path}" but it (or its root script) could not be read - its members will be unavailable for do/if/elif and {...} autocomplete.`, error);
     }
   }
+  await resolveEnumAliases(symbolsByGlobal);
   state.cachedAutoloadSymbols = symbolsByGlobal;
+}
+
+/**
+ * `const LightSource = LightInventory.LightSource` makes an autoload's
+ * constant an alias of another script's enum (VnLibrary.LightSource.TORCH
+ * works in Godot): such a constant becomes that enum, read from the
+ * `class_name` script (or the other autoload) that declares it. A target
+ * that can't be found stays a plain constant.
+ *
+ * @param {Map<string, object>} symbolsByGlobal - autoload name -> parsed symbols
+ */
+async function resolveEnumAliases(symbolsByGlobal) {
+  aliasOwnerScripts = new Set();
+  const builtinTypes = require('./timeline/expression').BUILTIN_TYPES;
+  const aliases = [];
+  for (const symbols of symbolsByGlobal.values()) {
+    for (const [constName, info] of symbols.constants) {
+      const target = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(info.value || '');
+      // `Vector2.UP`, `Color.RED`...: a Godot type's constant, never an enum alias.
+      if (target && !builtinTypes.has(target[1])) { aliases.push({ symbols, constName, info, owner: target[1], enumName: target[2] }); }
+    }
+  }
+  if (aliases.length === 0) { return; }
+  // The owners: another autoload, else a script declaring `class_name Owner`.
+  const owners = new Map();
+  const missing = new Set();
+  for (const alias of aliases) {
+    if (symbolsByGlobal.has(alias.owner)) { owners.set(alias.owner, symbolsByGlobal.get(alias.owner)); } else { missing.add(alias.owner); }
+  }
+  if (missing.size > 0) {
+    try {
+      for (const uri of await vscode.workspace.findFiles('**/*.gd', '**/{.git,.godot,node_modules}/**')) {
+        if (missing.size === 0) { break; }
+        let head = '';
+        try { head = await readFileHead(uri, 4096); } catch (error) { continue; }
+        // `class_name Foo`, also after annotations (`@abstract class_name Foo`).
+        const className = (head.match(/^(?:@\w+(?:\([^)\n]*\))?\s+)*class_name\s+([A-Za-z_][A-Za-z0-9_]*)/m) || [])[1];
+        if (!className || !missing.has(className)) { continue; }
+        missing.delete(className);
+        owners.set(className, { ...gdscript.parseGdScript(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8')), scriptPath: toResPathInProject(uri) });
+      }
+    } catch (error) {
+      console.error('DTL Reader: could not read the scripts enum aliases point to', error);
+    }
+  }
+  for (const alias of aliases) {
+    const owner = owners.get(alias.owner);
+    const enumInfo = owner && owner.enums.get(alias.enumName);
+    if (!enumInfo) { continue; }
+    alias.symbols.constants.delete(alias.constName);
+    // The values live in the owner's script: Ctrl+Click on one goes there.
+    const scriptPath = owner.scriptPath || null;
+    alias.symbols.enums.set(alias.constName, { values: enumInfo.values, doc: alias.info.doc || enumInfo.doc, line: scriptPath ? enumInfo.line : alias.info.line, scriptPath });
+    if (scriptPath) { aliasOwnerScripts.add(scriptPath); }
+  }
+}
+
+/**
+ * A file's res:// path, or null when it isn't inside the project's folder
+ * (a sibling folder starting with the same name, "laripo_old", isn't).
+ *
+ * @param {vscode.Uri} uri
+ * @returns {string | null}
+ */
+function toResPathInProject(uri) {
+  const rootPath = state.projectRootUri.fsPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fsPath = uri.fsPath.replace(/\\/g, '/');
+  return fsPath.startsWith(rootPath + '/') ? 'res://' + fsPath.slice(rootPath.length + 1) : null;
+}
+
+/** The scripts that enum aliases point to (saving one re-reads the autoloads). @type {Set<string>} */
+let aliasOwnerScripts = new Set();
+
+/**
+ * The first bytes of a file (a scene's header line), without reading a big
+ * scene or resource whole when it is on disk.
+ *
+ * @param {vscode.Uri} uri
+ * @param {number} length
+ * @returns {Promise<string>}
+ */
+async function readFileHead(uri, length) {
+  if (uri.scheme === 'file') {
+    const handle = await require('fs').promises.open(uri.fsPath, 'r');
+    try {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, 0);
+      return buffer.subarray(0, bytesRead).toString('utf8');
+    } finally {
+      await handle.close();
+    }
+  }
+  return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8').slice(0, length);
+}
+
+/**
+ * Find the res:// paths of Godot uids (`uid://...`): a script's or shader's
+ * uid is in the `<file>.uid` file next to it, a scene's or resource's in
+ * its first line (`[gd_scene ... uid="uid://..."]`). Reads only until
+ * every wanted uid is found.
+ *
+ * @param {string[]} uids
+ * @returns {Promise<Map<string, string>>} uid -> res:// path (missing ones left out)
+ */
+async function resolveUids(uids) {
+  const found = new Map();
+  const wanted = new Set(uids);
+  if (wanted.size === 0 || !state.projectRootUri) { return found; }
+  const exclude = '**/{.git,.godot,node_modules}/**';
+  // One file that can't be read (Godot saving it) skips that file only.
+  const headOf = async (uri, length) => { try { return await readFileHead(uri, length); } catch (error) { return ''; } };
+  try {
+    for (const uri of await vscode.workspace.findFiles('**/*.uid', exclude)) {
+      if (found.size === wanted.size) { break; }
+      const uid = (await headOf(uri, 128)).replace(/^\uFEFF/, '').trim();
+      const resPath = toResPathInProject(uri);
+      if (wanted.has(uid) && !found.has(uid) && resPath) { found.set(uid, resPath.replace(/\.uid$/i, '')); }
+    }
+    if (found.size < wanted.size) {
+      for (const uri of await vscode.workspace.findFiles('**/*.{tscn,tres}', exclude)) {
+        if (found.size === wanted.size) { break; }
+        const text = await headOf(uri, 512);
+        const newline = text.indexOf('\n');
+        const header = newline === -1 ? text : text.slice(0, newline);
+        const uid = (header.match(/\buid="(uid:\/\/[^"]+)"/) || [])[1];
+        const resPath = toResPathInProject(uri);
+        if (uid && wanted.has(uid) && !found.has(uid) && resPath) { found.set(uid, resPath); }
+      }
+    }
+  } catch (error) {
+    console.error('DTL Reader: could not resolve uid:// paths', error);
+  }
+  return found;
 }
 
 /**
@@ -557,7 +696,8 @@ async function onScriptChanged(uri) {
   if (!resPath) { return; }
   const text = await readScriptText(resPath);
   const isAutoload = [...state.cachedAutoloadSymbols.values()].some(symbols => symbols.scriptPath === resPath);
-  if (isAutoload || /^\s*extends\s+DialogicEvent\b/m.test(text)) {
+  // An enum alias's owner too: its values feed the autoload's alias.
+  if (isAutoload || aliasOwnerScripts.has(resPath) || /^\s*extends\s+DialogicEvent\b/m.test(text)) {
     await refreshProjectGodotData();
     return;
   }

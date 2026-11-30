@@ -102,6 +102,7 @@ Hover any event, parameter or position to read its documentation. Indentation fo
 - **Autoloads** (scripts and scenes from Project Settings > Autoload) after `do`, `if`, `elif`, in `set` values and inside `{}`: their functions, variables, constants and enums (`VnLibrary.TimeId.CHAP2_R1`), with the `##` documentation comments of your GDScript code on hover. `do` only suggests functions, since it can only call one.
 - Autoloads, enums, constants and properties each get their own color, inside `{}` too.
 - Autoloads from addons (like Dialogic's own `Dialogic`) are hidden by default, as they expose hundreds of members - see `dtlReader.includeAddonAutoloads`.
+- An autoload may be written as a path or as a uid (`Name="*uid://..."`). Its enums are read however they are written (`enum Name {` or `{` on the next line), and so is an alias of another script's enum (`const LightSource = LightInventory.LightSource`).
 
 ![Suggestions on set and if lines: {} opening the variables folder by folder, then an autoload's members, with their documentation on hover](https://raw.githubusercontent.com/Lorentyfle/dtl_extension_for_VN/main/assets/expressions.gif)
 

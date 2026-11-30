@@ -262,27 +262,58 @@ function parseGdScript(text) {
       continue;
     }
 
-    const enumMatch = code.match(/^enum\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{/);
-    if (enumMatch) {
+    const enumMatch = code.match(/^enum\b\s*([A-Za-z_][A-Za-z0-9_]*)?\s*(\{)?/);
+    if (enumMatch && (enumMatch[2] || /^enum\s*([A-Za-z_][A-Za-z0-9_]*)?\s*$/.test(code))) {
       seenMember = true;
       const doc = takeDoc();
       const declarationLine = i;
-      const openIndex = stripGdComment(rawLine).indexOf('{');
-      const joined = joinUntilBracketCloses(lines, i, openIndex);
+      // The `{` may open on a later line (`enum TimeId` then `{` below it):
+      // GDScript allows it, blank and comment lines in between included.
+      let openLine = i;
+      if (!enumMatch[2]) {
+        openLine = -1;
+        for (let j = i + 1; j < lines.length && j < i + 10; j++) {
+          const next = stripGdComment(lines[j]).trim();
+          if (next === '') { continue; }
+          if (next.startsWith('{')) { openLine = j; }
+          break;
+        }
+        if (openLine === -1) { continue; }
+      }
+      const openIndex = stripGdComment(lines[openLine]).indexOf('{');
+      const joined = joinUntilBracketCloses(lines, openLine, openIndex);
       if (!joined) { continue; }
       // Re-split the raw (comment-intact) lines so `##` value docs survive.
-      const rawBody = lines.slice(i, joined.lastLineIndex + 1).join('\n');
-      const bodyStart = rawBody.indexOf('{') + 1;
-      const bodyEnd = rawBody.lastIndexOf('}');
-      const values = parseGdEnumBody(rawBody.slice(bodyStart, bodyEnd).split('\n'))
+      // The body runs from the "{" to its matching "}" (not the last "}" of
+      // the lines: a trailing comment may hold one).
+      const closeLineStart = joined.text.lastIndexOf('\n', joined.closeIndex - 1) + 1;
+      const closeColumn = joined.closeIndex - closeLineStart;
+      const bodyLines = lines.slice(openLine, joined.lastLineIndex + 1);
+      if (bodyLines.length === 1) {
+        bodyLines[0] = bodyLines[0].slice(openIndex + 1, closeColumn);
+      } else {
+        bodyLines[0] = bodyLines[0].slice(openIndex + 1);
+        bodyLines[bodyLines.length - 1] = bodyLines[bodyLines.length - 1].slice(0, closeColumn);
+      }
+      // `enum Layer {##Who asks for music...`: a `##` right after the "{"
+      // documents the enum itself, not its first value.
+      let enumDoc = doc;
+      const openDoc = bodyLines.length > 1 ? bodyLines[0].match(/^\s*##\s?(.*)$/) : null;
+      if (openDoc) {
+        enumDoc = joinGdDocs(doc, openDoc[1].trim());
+        bodyLines[0] = '';
+      }
+      // `enum Mode {A, B}##What it does.`: the declaration's trailing doc.
+      if (bodyLines.length === 1) { enumDoc = joinGdDocs(doc, trailingGdDoc(lines[openLine])); }
+      const values = parseGdEnumBody(bodyLines)
         .filter(value => !value.name.startsWith('_'));
       i = joined.lastLineIndex;
       const enumName = enumMatch[1];
       if (enumName) {
-        if (!enumName.startsWith('_')) { symbols.enums.set(enumName, { values, doc, line: declarationLine }); }
+        if (!enumName.startsWith('_')) { symbols.enums.set(enumName, { values, doc: enumDoc, line: declarationLine }); }
       } else {
         for (const value of values) {
-          symbols.constants.set(value.name, { type: 'int', value: value.value, doc: value.doc || doc, line: declarationLine });
+          symbols.constants.set(value.name, { type: 'int', value: value.value, doc: value.doc || enumDoc, line: declarationLine });
         }
       }
       continue;
