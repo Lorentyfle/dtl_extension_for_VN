@@ -29,6 +29,21 @@ exports.run = suite(async () => {
   await vscode.workspace.openTextDocument(glossaryUri);
   const swatches = (await vscode.commands.executeCommand('vscode.executeDocumentColorProvider', glossaryUri)) || [];
   check('glossary .tres: a colour swatch on "color": Color(0.4, 0.6, 1, 1)', swatches.some(c => Math.abs(c.color.red - 0.4) < 0.01 && Math.abs(c.color.blue - 1) < 0.01), swatches.map(c => c.color));
+  const tresDoc = await vscode.workspace.openTextDocument(glossaryUri);
+  const legend = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokensLegend', glossaryUri);
+  const tokens = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokens', glossaryUri);
+  const decoded = [];
+  if (legend && tokens) {
+    let line = 0;
+    let character = 0;
+    for (let i = 0; i < tokens.data.length; i += 5) {
+      line += tokens.data[i];
+      character = tokens.data[i] === 0 ? character + tokens.data[i + 1] : tokens.data[i + 1];
+      decoded.push({ line, character, type: legend.tokenTypes[tokens.data[i + 3]] });
+    }
+  }
+  const manaLine = tresDoc.getText().split(/\r?\n/).findIndex(text => text.startsWith('"Mana": {'));
+  check('glossary .tres is coloured: "Mana" is an entry name (class), [resource] a type', decoded.some(t => t.line === manaLine && t.character === 0 && t.type === 'class') && decoded.some(t => t.type === 'type'), decoded.slice(0, 12));
   await waitFor(() => vscode.languages.getDiagnostics(glossaryUri).some(d => d.code === 'glossaryMissingTranslationId'));
   const glossaryDiags = vscode.languages.getDiagnostics(glossaryUri).filter(d => d.code === 'glossaryMissingTranslationId');
   check('glossary: the entry without an id (Rune) is reported, a warning', glossaryDiags.length === 1 && glossaryDiags[0].severity === vscode.DiagnosticSeverity.Warning, glossaryDiags.map(d => d.message));

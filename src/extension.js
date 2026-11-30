@@ -175,6 +175,8 @@ function activate(context) {
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
+    // 2.4.0: a glossary .tres is coloured (its structure; entry names in their glossary colour by decoration).
+    vscode.languages.registerDocumentSemanticTokensProvider({ pattern: '**/*.tres' }, { provideDocumentSemanticTokens: glossaryFeature.provideGlossaryFileTokens }, glossaryFeature.GLOSSARY_FILE_LEGEND),
     // 2.4.0: a glossary entry's "color": Color(...) in its .tres (whatever language the Godot extension gives .tres files).
     vscode.languages.registerColorProvider({ pattern: '**/*.tres' }, { provideDocumentColors: colors.provideGlossaryFileColors, provideColorPresentations: colors.provideDchColorPresentations })
   );

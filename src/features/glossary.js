@@ -354,10 +354,27 @@ const glossaryDecorationTypes = new Map();
 function updateGlossaryDecorations(editor) {
   if (!editor) { return; }
   const document = editor.document;
-  const applies = document.languageId === 'dtl' || document.uri.scheme === translationView.TRANSLATION_VIEW_SCHEME;
+  const glossaryFile = isGlossaryFile(document);
+  const applies = document.languageId === 'dtl' || document.uri.scheme === translationView.TRANSLATION_VIEW_SCHEME || glossaryFile;
   const enabled = applies && vscode.workspace.getConfiguration('dtlReader').get('preview.glossary', true);
   const byColor = new Map();
-  if (enabled) {
+  if (enabled && glossaryFile) {
+    // 2.4.0: in the glossary .tres itself, each entry's name (and each
+    // alternative pointing to it) in the entry's colour, like in a timeline.
+    const lines = document.getText().split(/\r?\n/);
+    const entries = parseGlossaryResource(document.getText(), '');
+    const colorOf = new Map(entries.map(entry => [entry.key, entry.color || glossaryDefaultColor]));
+    for (let line = 0; line < lines.length; line++) {
+      const match = /^(\s*)("(?:[^"\\]|\\.)*")\s*:\s*(\{|"((?:[^"\\]|\\.)*)")/.exec(lines[line]);
+      if (!match) { continue; }
+      let key;
+      try { key = JSON.parse(match[2]); } catch (error) { continue; }
+      const color = match[3] === '{' ? colorOf.get(key) : colorOf.get(match[4]);
+      if (!color) { continue; }
+      if (!byColor.has(color)) { byColor.set(color, []); }
+      byColor.get(color).push(new vscode.Range(line, match[1].length, line, match[1].length + match[2].length));
+    }
+  } else if (enabled) {
     for (let line = 0; line < document.lineCount; line++) {
       for (const word of findGlossaryWords(document, document.lineAt(line).text)) {
         const color = word.entry.color || glossaryDefaultColor;
@@ -374,7 +391,74 @@ function updateGlossaryDecorations(editor) {
   for (const [color, type] of glossaryDecorationTypes) { editor.setDecorations(type, byColor.get(color) || []); }
 }
 
+/**
+ * Whether a document is one of the glossary files project.godot lists.
+ *
+ * @param {vscode.TextDocument} document
+ * @returns {boolean}
+ */
+function isGlossaryFile(document) {
+  if (!state.projectRootUri || !document.uri.fsPath.toLowerCase().endsWith('.tres')) { return false; }
+  const path = document.uri.fsPath.toLowerCase();
+  return (state.cachedGlossaryFiles || []).some(file => project.resolveResourcePath(file).fsPath.toLowerCase() === path);
+}
+
+/** Token types of a glossary .tres: standard ones, so every theme colours them. */
+const GLOSSARY_FILE_LEGEND = new vscode.SemanticTokensLegend(['type', 'property', 'class', 'string', 'number', 'keyword', 'function', 'comment']);
+
+/**
+ * Colours for a glossary .tres (2.4.0): plain text otherwise when no
+ * extension knows Godot resources. Section headers, properties, entry names
+ * (their own colour comes from a decoration), field names, strings, numbers,
+ * true / false, Color() / ExtResource().
+ *
+ * @param {vscode.TextDocument} document
+ * @returns {vscode.SemanticTokens}
+ */
+function provideGlossaryFileTokens(document) {
+  const builder = new vscode.SemanticTokensBuilder(GLOSSARY_FILE_LEGEND);
+  if (!isGlossaryFile(document)) { return builder.build(); }
+  const type = name => GLOSSARY_FILE_LEGEND.tokenTypes.indexOf(name);
+  let depth = 0;
+  for (let line = 0; line < document.lineCount; line++) {
+    const text = document.lineAt(line).text;
+    const header = /^\[([A-Za-z_]+)/.exec(text);
+    if (header) {
+      builder.push(line, 1, header[1].length, type('type'));
+      for (const attribute of text.matchAll(/\s([A-Za-z_]+)=/g)) { builder.push(line, attribute.index + 1, attribute[1].length, type('property')); }
+      for (const value of text.matchAll(/"[^"]*"/g)) { builder.push(line, value.index, value[0].length, type('string')); }
+      continue;
+    }
+    if (depth === 0) {
+      const property = /^([A-Za-z_][A-Za-z0-9_/]*)\s*=/.exec(text);
+      if (property) { builder.push(line, 0, property[1].length, type('property')); }
+    }
+    // Strings, keys, numbers, words - outside strings, tracking the { } depth.
+    const token = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b|\b(Color|ExtResource|SubResource|Vector2|PackedStringArray)(?=\()|([{}])/g;
+    let match;
+    while ((match = token.exec(text)) !== null) {
+      if (match[1]) {
+        // A key: an entry's name at depth 1, a field's name deeper.
+        const kind = match[2] ? (depth === 1 ? 'class' : 'property') : 'string';
+        builder.push(line, match.index, match[1].length, type(kind));
+      } else if (match[3]) {
+        builder.push(line, match.index, match[3].length, type('number'));
+      } else if (match[4]) {
+        builder.push(line, match.index, match[4].length, type('keyword'));
+      } else if (match[5]) {
+        builder.push(line, match.index, match[5].length, type('function'));
+      } else if (match[6]) {
+        depth += match[6] === '{' ? 1 : -1;
+      }
+    }
+  }
+  return builder.build();
+}
+
 Object.assign(module.exports, {
+  GLOSSARY_FILE_LEGEND,
+  provideGlossaryFileTokens,
+  isGlossaryFile,
   parseGlossaryResource,
   refreshGlossaries,
   provideGlossaryHover,
