@@ -102,7 +102,8 @@ function findUnreachableDiagnostics(document) {
       deadEnd = line;
       continue;
     }
-    const stop = /^(\[end_timeline\]|jump\b|return\b)/.exec(text.trimStart());
+    // `return` only as the whole line (event_return.gd:50): "return to sender" is text.
+    const stop = /^(\[end_timeline\]|jump\b|return(?=\s*$))/.exec(text.trimStart());
     if (stop) {
       reachable = false;
       deadIndent = indent;

@@ -191,7 +191,20 @@ async function provideGlossaryFixes(document, range, context) {
   const indent = line.slice(0, line.length - line.trimStart().length);
   const action = new vscode.CodeAction(`Give ${key} a translation id (${id}) - close Godot first: an open Godot keeps its own id counter`, vscode.CodeActionKind.QuickFix);
   action.edit = new vscode.WorkspaceEdit();
-  action.edit.insert(document.uri, new vscode.Position(diagnostic.range.start.line + 1, 0), `${indent}"_translation_id": "${id}",${document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'}`);
+  // Dialogic's "Remove translation ids" leaves `"_translation_id": ""`
+  // (glossary_resource.gd:243): replace it - a second key would lose to it.
+  let existing = -1;
+  for (let at = diagnostic.range.start.line + 1, depth = 1; at < document.lineCount && depth > 0; at++) {
+    const text = document.lineAt(at).text;
+    if (depth === 1 && /^\s*"_translation_id"\s*:/.test(text)) { existing = at; break; }
+    depth += (text.match(/\{/g) || []).length - (text.match(/\}/g) || []).length;
+  }
+  if (existing !== -1) {
+    const text = document.lineAt(existing).text;
+    action.edit.replace(document.uri, new vscode.Range(existing, 0, existing, text.length), text.replace(/("_translation_id"\s*:\s*)"[^"]*"/, `$1"${id}"`));
+  } else {
+    action.edit.insert(document.uri, new vscode.Position(diagnostic.range.start.line + 1, 0), `${indent}"_translation_id": "${id}",${document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'}`);
+  }
   if (counterLine === -1) {
     action.edit.insert(projectUri, new vscode.Position(section + 1, 0), `translation/id_counter=${counter}${projectDoc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'}`);
   } else {
@@ -199,6 +212,9 @@ async function provideGlossaryFixes(document, range, context) {
   }
   action.diagnostics = [diagnostic];
   action.isPreferred = true;
+  // Both files are saved right away: an id counter left unsaved in project.godot
+  // would give the same id twice later.
+  action.command = { command: 'dtlReader.saveFiles', title: 'Save the glossary and project.godot', arguments: [document.uri, projectUri] };
   fixes.push(action);
   return fixes;
 }

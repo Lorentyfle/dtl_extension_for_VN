@@ -193,7 +193,7 @@ async function refreshAddonSyntax() {
     // event normally recognizes its line by how it starts.
     // The keyword as a whole word: an addon's event is expected to check that
     // in its is_valid_event() ("mus" must not take "musical chairs").
-    const claimPattern = new RegExp(`^[\\x00-\\x20]*${definition.keyword}(?![A-Za-z0-9_])`);
+    const claimPattern = new RegExp(`^[\\x00-\\x20]*${definition.keyword}(?=[\\x00-\\x20]|$)`);
     dialogicLines.customLineClaims.push({ event: definition.keyword, keyword: definition.keyword, source: definition.source, test: text => claimPattern.test(text) });
     if (!events.DTL_ENTRIES.some(entry => entry.name === definition.keyword && entry.type === 'command')) {
       events.DTL_ENTRIES.push({
@@ -242,6 +242,12 @@ function addLineEvent(name, line, roles, values, docs, entry, source, descriptio
   const parsed = parseLineSyntax(line);
   // A description can't take over one of Dialogic's own line keywords (audio, set...).
   if (!parsed || BUILT_IN_KEYWORDS.has(parsed.keyword)) { return; }
+  // Nor a keyword one of Dialogic's own events would take first (they only
+  // check how the line starts: "door" is a `do`, "audio_fx" an `audio`).
+  if (dialogicLines.LINE_CLAIMS.some(claim => claim.test(`${parsed.keyword} x`))) {
+    console.warn(`DTL Reader: the line event "${parsed.keyword}" (${source}) starts like a Dialogic event, which Dialogic would run instead: ignored.`);
+    return;
+  }
   roles = isPlainObject(roles) ? roles : {};
   values = isPlainObject(values) ? Object.fromEntries(Object.entries(values).filter(([, source]) => isPlainObject(source)).map(([key, source]) => [key, cleanValueSource(source)])) : {};
   docs = isPlainObject(docs) ? docs : {};

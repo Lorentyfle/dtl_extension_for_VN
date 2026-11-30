@@ -192,6 +192,9 @@ function activate(context) {
     vscode.languages.registerCodeActionsProvider('dtl', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
     vscode.languages.registerCodeActionsProvider({ pattern: '**/*.tres' }, { provideCodeActions: glossaryFeature.provideGlossaryFixes }, quickFixMetadata),
+    vscode.commands.registerCommand('dtlReader.saveFiles', async (...uris) => {
+      for (const uri of uris) { await (await vscode.workspace.openTextDocument(uri)).save(); }
+    }),
     vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: workspaceSymbols.provideWorkspaceSymbols }),
     vscode.commands.registerCommand('dtlReader.saveAndRefresh', addToProject.saveAndRefreshCommand),
     vscode.commands.registerCommand('dtlReader.addCharacter', addToProject.addCharacterCommand),

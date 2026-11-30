@@ -13,7 +13,7 @@ exports.run = suite(async () => {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   check('emptyBlock: line 0 only', same(linesOf('emptyBlock'), [0]), all);
-  check('orphanBranch: lines 2 and 8', same(linesOf('orphanBranch'), [2, 8]), all);
+  check('orphanBranch: lines 2 and 8 (2: a text line ends the chain, 8: after an else)', same(linesOf('orphanBranch'), [2, 8]), all);
   check('indentJump: lines 11 and 13 (and the 4 spaces at 29)', same(linesOf('indentJump').filter(l => l !== 29), [11, 13]), all);
   check('duplicateLabel: line 15', same(linesOf('duplicateLabel'), [15]), all);
   check('duplicateTranslationId: line 17', same(linesOf('duplicateTranslationId'), [17]), all);

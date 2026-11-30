@@ -78,14 +78,16 @@ function findStructureDiagnostics(document) {
 
     // ---- indentation: Dialogic takes the first indent it sees as the unit
     // (Resources/timeline.gd:132-137) and measures levels by length.
+    let mixed = false;
     if (item.indent) {
       if (!unit) { unit = item.indent; }
       else if (!item.indent.includes(unit) || item.indent.split(unit).join('') !== '') {
+        mixed = true;
         problems.pushDiagnostic(diagnostics, 'mixedIndent', new vscode.Range(item.line, 0, item.line, item.indent.length),
           `This indent mixes ${describeIndent(item.indent)} with the timeline's ${describeIndent(unit)} (its first indent): Dialogic counts levels by length, so the line may land in the wrong block. (Resources/timeline.gd:132)`);
       }
     }
-    if (previous && kind !== 'comment' && item.indent.length > previous.indent.length && unit) {
+    if (previous && !mixed && kind !== 'comment' && item.indent.length > previous.indent.length && unit) { // a mixed indent is reported once
       const prevKind = eventOf(previous);
       if (!OPENERS.has(prevKind)) {
         problems.pushDiagnostic(diagnostics, 'indentJump', whole(item.line),
@@ -118,8 +120,14 @@ function findStructureDiagnostics(document) {
         problems.pushDiagnostic(diagnostics, 'orphanBranch', whole(item.line),
           `This \`${kind}\` comes after an \`else\` (line ${sibling.line + 1}): Dialogic never runs it.`);
       } else if (siblingKind !== 'if' && siblingKind !== 'elif') {
+        // An end branch only skips an elif / else right after it; any other line
+        // in between ends the chain (event_end_branch.gd:20-37): an else then runs
+        // every time (event_condition.gd:21), an elif like a plain if.
+        const cause = sibling && sibling.indent.length === item.indent.length
+          ? `the ${siblingKind === 'comment' ? 'comment' : siblingKind === 'text' ? 'text line' : `\`${siblingKind}\``} at line ${sibling.line + 1} ends the if chain`
+          : 'no `if` comes before it at this indent';
         problems.pushDiagnostic(diagnostics, 'orphanBranch', whole(item.line),
-          `No \`if\` or \`elif\` right before this \`${kind}\` at the same indent: Dialogic never runs its block.${sibling && sibling.indent.length < item.indent.length ? ' It may be indented one tab too deep.' : ''}`);
+          `This \`${kind}\` isn't part of an if chain (${cause}): Dialogic ${kind === 'else' ? 'runs its block every time' : 'runs it like a plain `if`'}.${sibling && sibling.indent.length < item.indent.length ? ' It may be indented one tab too deep.' : ''}`);
       }
     }
 
@@ -156,7 +164,9 @@ function findStructureDiagnostics(document) {
     // ---- shortcodes Dialogic doesn't know / parameters it ignores.
     if (kind === 'text') {
       const unknown = /^\[([A-Za-z_][A-Za-z0-9_]*)\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*"/.exec(item.stripped);
-      if (unknown && !isTextTag(unknown[1])) {
+      // A tag closed on the line ([rainbow freq="1"]Hi[/rainbow]) is a BBCode
+      // effect (the project's RichTextEffects included), not a would-be event.
+      if (unknown && !isTextTag(unknown[1]) && !texts[item.line].includes(`[/${unknown[1]}]`)) {
         const start = item.indent.length + 1;
         problems.pushDiagnostic(diagnostics, 'unknownShortcode', new vscode.Range(item.line, start, item.line, start + unknown[1].length),
           `[${unknown[1]} ...] is not a Dialogic event of this project: Dialogic shows this line as text.`);
