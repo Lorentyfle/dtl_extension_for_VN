@@ -24,6 +24,8 @@ const OTHER = [
   'const LightSource = EnumOwner.LightSource   # an alias of another script\'s enum',
   'const NOT_AN_ENUM = EnumOwner.MAX_LIGHT',
   'var time := TimeId.NONE',
+  'var layer: Layer = Layer.MAP',
+  'var dict = TimeId',
 ];
 const OWNER = [
   'extends RefCounted',
@@ -59,9 +61,17 @@ const LINES = [
   'if Other.TimeId.',                            // 17 completion: the values
   'if Other.LightSource.',                       // 18 completion: the alias's values
   'if Other.LightSource._SPARE == 2:',           // 19 ok: a "_" value exists (it is only not suggested)
-  '	TestCharacter: i',
+  '\tTestCharacter: i',
   'if Other.LightSource.CANDLE2 == 0:',          // 21 unknownVariable at first; fine once EnumOwner gains CANDLE2 and is saved
-  '	TestCharacter: j',
+  '\tTestCharacter: j',
+  'set Other.time = ',                          // 23 completion: Other.TimeId.* first (a set without braces)
+  'if Other.time == ',                           // 24 completion: Other.TimeId.* (compared variable)
+  'do Global.has_achievement(Other.TimeId.',     // 25 completion: values inside a do call's arguments
+  '- Yes | [if Other.Layer.',                    // 26 completion: a choice's [if]
+  '- Yes | [if Other.time == Other.Layer.BOSS]', // 27 hover: in a choice condition
+  '- Go Other.time | [if Other.time == 1] [',    // 28 completion: the choice's options after its [if]; no hover on the text's Other.time
+  '- Yes [if Other.Layer.',                      // 29 completion: a choice without "|"
+  'set Other.dict = ',                           // 30 completion: no enum values (dict holds the enum itself)
 ];
 
 exports.prepare = root => {

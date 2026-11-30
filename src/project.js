@@ -293,7 +293,7 @@ async function resolveEnumAliases(symbolsByGlobal) {
     alias.symbols.constants.delete(alias.constName);
     // The values live in the owner's script: Ctrl+Click on one goes there.
     const scriptPath = owner.scriptPath || null;
-    alias.symbols.enums.set(alias.constName, { values: enumInfo.values, doc: alias.info.doc || enumInfo.doc, line: scriptPath ? enumInfo.line : alias.info.line, scriptPath });
+    alias.symbols.enums.set(alias.constName, { values: enumInfo.values, doc: alias.info.doc || enumInfo.doc, line: scriptPath ? enumInfo.line : alias.info.line, scriptPath, aliasOf: `${alias.owner}.${alias.enumName}` });
     if (scriptPath) { aliasOwnerScripts.add(scriptPath); }
   }
 }

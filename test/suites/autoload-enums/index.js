@@ -44,5 +44,23 @@ exports.run = suite(async () => {
   await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === 'unknownVariable' && d.range.start.line === 21), 8000);
   check('after saving EnumOwner with CANDLE2, line 21 is fine', !vscode.languages.getDiagnostics(uri).some(d => d.code === 'unknownVariable' && d.range.start.line === 21), vscode.languages.getDiagnostics(uri).map(d => d.range.start.line + ' ' + d.code));
 
+  const firstLabels = async line => (await completion(line)).slice(0, 3);
+  check('set Other.time = (no braces) offers Other.TimeId values first', (await firstLabels(23)).join() === 'Other.TimeId.NONE,Other.TimeId.CHAP1,Other.TimeId.CHAP2', await completion(23));
+  check('if Other.time == offers Other.TimeId values', (await completion(24)).includes('Other.TimeId.CHAP1'), await completion(24));
+  check('do f(Other.TimeId. suggests the values inside the arguments', (await completion(25)).includes('CHAP2'), await completion(25));
+  check('a choice [if Other.Layer. suggests the values', (await completion(26)).includes('BOSS'), await completion(26));
+  const hoverAt = async (line, character) => ((await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, new vscode.Position(line, character))) || [])
+    .map(h => h.contents.map(c => (typeof c === 'string' ? c : c.value)).join(' ')).join(' ');
+  const choiceHover = await hoverAt(27, 19);
+  check('hover in a choice [if] on a variable holding an enum lists its values', choiceHover.includes('Holds a `Other.TimeId`') && choiceHover.includes('Other.TimeId.CHAP2'), choiceHover);
+  const valueHover = await hoverAt(27, 41);
+  check('a value without its own doc shows its enum\'s doc', valueHover.includes('Who asks for music'), valueHover);
+  const aliasHover = await hoverAt(4, 12);
+  check('hover on an alias says what it points to', aliasHover.includes('An alias of the enum `EnumOwner.LightSource`'), aliasHover);
+  const options = await completion(28);
+  check('after a choice\'s [if ...] its options are suggested again (else, alt_text)', options.includes('else') && options.includes('alt_text'), options);
+  check('no autoload hover on a choice\'s own text', (await hoverAt(28, 6)) === '', await hoverAt(28, 6));
+  check('a choice without "|" ([if Other.Layer.) suggests the values', (await completion(29)).includes('BOSS'), await completion(29));
+  check('a variable holding the enum itself (var dict = TimeId) gets no value items', !(await completion(30)).some(label => label.startsWith('Other.TimeId.')), await completion(30));
   check('hover on Other.TimeId shows the enum\'s own doc, not its first value\'s', hoverText.includes('What time zones exist'), hoverText);
 });
