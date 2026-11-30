@@ -23,6 +23,11 @@ exports.run = suite(async () => {
   check('lines 0, 3, 4: no problem at all (not text, "-" allowed)', !diagnostics.some(d => [0, 3, 4].includes(d.line)), diagnostics);
   check('line events are not text: no speaker / translation / textReadAsEvent', !diagnostics.some(d => ['unknownSpeaker', 'missingTranslation', 'textReadAsEvent'].includes(d.code) && d.line <= 4), diagnostics);
 
+  check('a "[" in a line event without options: no hang, no problem (line 10)', !diagnostics.some(d => d.line === 10), diagnostics);
+  check('character part: TestCharacter ok, Nobody unknown', !diagnostics.some(d => d.line === 11) && diagnostics.some(d => d.code === 'unknownCharacter' && d.line === 12), diagnostics);
+  check('a description cannot take over audio (line 13)', !diagnostics.some(d => d.line === 13), diagnostics);
+  check('"musical chairs" is text, not the mus event (line 14)', !diagnostics.some(d => d.line === 14), diagnostics);
+
   // ---- quick fix on the unknown id
   const unknown = vscode.languages.getDiagnostics(uri).find(d => d.code === 'unknownId' && d.range.start.line === 1);
   const actions = unknown ? (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uri, unknown.range)) || [] : [];

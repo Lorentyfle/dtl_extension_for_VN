@@ -130,6 +130,7 @@ function activate(context) {
         const addonSyntaxRoles = require('./features/addon-syntax');
         addonSyntaxRoles.resetRoleDecorations();
         vscode.window.visibleTextEditors.forEach(addonSyntaxRoles.updateRoleDecorations);
+        semanticTokens.semanticTokensChanged.fire(); // a role with a colour leaves (or joins) the tokens
       }
       if (event.affectsConfiguration('dtlReader')) {
         problems.refreshAllDiagnostics();
@@ -190,6 +191,7 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider('dch', { provideDefinition: definition.provideDchDefinition }),
     vscode.languages.registerCodeActionsProvider('dtl', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
+    vscode.languages.registerCodeActionsProvider({ pattern: '**/*.tres' }, { provideCodeActions: glossaryFeature.provideGlossaryFixes }, quickFixMetadata),
     vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: workspaceSymbols.provideWorkspaceSymbols }),
     vscode.commands.registerCommand('dtlReader.saveAndRefresh', addToProject.saveAndRefreshCommand),
     vscode.commands.registerCommand('dtlReader.addCharacter', addToProject.addCharacterCommand),

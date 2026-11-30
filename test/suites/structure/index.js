@@ -1,0 +1,41 @@
+// 2.4.0: structure checks (M3) and glossary entries without a translation id.
+const vscode = require('vscode');
+const { check, start, open, sleep, waitFor, suite } = require('../../harness');
+
+exports.run = suite(async () => {
+  const { at } = await start();
+  const uri = at('timelines', 'structure.dtl');
+  await open(uri);
+  await waitFor(() => vscode.languages.getDiagnostics(uri).length > 0);
+  await sleep(1000);
+  const all = vscode.languages.getDiagnostics(uri).map(d => ({ code: d.code, line: d.range.start.line, to: d.range.end.line }));
+  const linesOf = code => all.filter(d => d.code === code).map(d => d.line).sort((a, b) => a - b);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  check('emptyBlock: line 0 only', same(linesOf('emptyBlock'), [0]), all);
+  check('orphanBranch: lines 2 and 8', same(linesOf('orphanBranch'), [2, 8]), all);
+  check('indentJump: lines 11 and 13 (and the 4 spaces at 29)', same(linesOf('indentJump').filter(l => l !== 29), [11, 13]), all);
+  check('duplicateLabel: line 15', same(linesOf('duplicateLabel'), [15]), all);
+  check('duplicateTranslationId: line 17', same(linesOf('duplicateTranslationId'), [17]), all);
+  check('unreachableCode in a block: line 20 only', all.some(d => d.code === 'unreachableCode' && d.line === 20 && d.to === 20) && !all.some(d => d.code === 'unreachableCode' && d.line === 21), all);
+  check('unknownShortcode: line 22', same(linesOf('unknownShortcode'), [22]), all);
+  check('unknownParameter: line 23', same(linesOf('unknownParameter'), [23]), all);
+  check('shortcodeSwallowsLines: lines 25-26', all.some(d => d.code === 'shortcodeSwallowsLines' && d.line === 25 && d.to === 26), all);
+  check('mixedIndent: line 29', same(linesOf('mixedIndent'), [29]), all);
+  check('no textReadAsEvent in this timeline', linesOf('textReadAsEvent').length === 0, all);
+
+  // ---- glossary entry without a translation id
+  const glossaryUri = at('glossaries', 'world_glossary.tres');
+  await waitFor(() => vscode.languages.getDiagnostics(glossaryUri).some(d => d.code === 'glossaryMissingTranslationId'));
+  const glossaryDiags = vscode.languages.getDiagnostics(glossaryUri).filter(d => d.code === 'glossaryMissingTranslationId');
+  check('glossary: the entry without an id (Rune) is reported, a warning', glossaryDiags.length === 1 && glossaryDiags[0].severity === vscode.DiagnosticSeverity.Warning, glossaryDiags.map(d => d.message));
+  const glossaryDoc = await vscode.workspace.openTextDocument(glossaryUri);
+  const actions = glossaryDiags[0] ? (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', glossaryUri, glossaryDiags[0].range)) || [] : [];
+  const give = actions.find(action => action.title.startsWith('Give "Rune" a translation id'));
+  check('glossary quick fix offered (id 11 = counter 16 + 1)', !!give && give.title.includes('(11)'), actions.map(a => a.title));
+  if (give) { await vscode.workspace.applyEdit(give.edit); }
+  const fixedLine = glossaryDoc.lineAt(glossaryDiags[0].range.start.line + 1).text;
+  check('glossary quick fix: "_translation_id": "11" under the entry', fixedLine.trim() === '"_translation_id": "11",', fixedLine);
+  const projectDoc = await vscode.workspace.openTextDocument(at('project.godot'));
+  check('glossary quick fix: project.godot id_counter = 17', /translation\/id_counter=17/.test(projectDoc.getText()), projectDoc.getText().slice(0, 300));
+});

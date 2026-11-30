@@ -674,6 +674,206 @@
             "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. id_audio without its id.",
             "order": 47
           },
+          "dtlReader.diagnostics.emptyBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An if / elif / else with nothing indented under it (usually a missing tab on the lines after it). An empty choice option is valid and not reported.",
+            "order": 48
+          },
+          "dtlReader.diagnostics.orphanBranch": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An elif / else with no if or elif right before it at the same indent, or after an else: Dialogic never runs its block.",
+            "order": 49
+          },
+          "dtlReader.diagnostics.indentJump": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A line indented under a line that opens no block, or two levels deeper than the line above.",
+            "order": 50
+          },
+          "dtlReader.diagnostics.mixedIndent": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An indent that mixes tabs and spaces differently from the timeline's first indent: Dialogic measures levels by length and prints 'varying indentation'.",
+            "order": 51
+          },
+          "dtlReader.diagnostics.duplicateLabel": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "The same label twice in one timeline: jumps only ever reach the first one.",
+            "order": 52
+          },
+          "dtlReader.diagnostics.duplicateTranslationId": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "The same #id: on two lines (copy-paste): both get the same translation.",
+            "order": 53
+          },
+          "dtlReader.diagnostics.shortcodeSwallowsLines": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A bracket event Dialogic doesn't see as finished (no closing ], or ] followed by #id: in an unpatched Dialogic): the lines after it are glued into it and never run.",
+            "order": 54
+          },
+          "dtlReader.diagnostics.unknownShortcode": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A line starting like a shortcode ([name key=\"...\"]) that is no event of the project: Dialogic shows it as text.",
+            "order": 55
+          },
+          "dtlReader.diagnostics.unknownParameter": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A parameter a bracket event doesn't have: Dialogic ignores it.",
+            "order": 56
+          },
+          "dtlReader.diagnostics.glossaryMissingTranslationId": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "With translations on, a glossary entry without a translation id (or a glossary without one): Dialogic never translates it.",
+            "order": 57
+          },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
             "enum": ["error", "warning", "information", "hint", "off"],

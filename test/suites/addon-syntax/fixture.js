@@ -45,6 +45,9 @@ const SYNTAX = {
       docs: { id: 'The OST id (from the dtl_syntax.json).' },
     },
     screen_shake: { roles: { mode: 'machine', label: 'label' } },
+    mus: { line: 'mus {a} {b?}' },                                   // no [options]: a "[" must not hang the reader
+    greet: { line: 'greet {who}', roles: { who: 'character' } },     // a character part
+    audio: { line: 'audio {a}' },                                    // a built-in keyword: ignored
   },
   roles: { machine: { color: '#B48EFF', like: 'tag' } },
   comment_tags: { machine: { block: 'end_machine', doc: 'A machine.' } },
@@ -61,6 +64,11 @@ const TIMELINE = [
   'id_audio music ',                                     // 7 completion: ids
   'id_audio music cognito [',                            // 8 completion: options
   'id_au',                                               // 9 completion: the keyword
+  'mus a [x]',                                           // 10 no hang, no problem
+  'greet TestCharacter',                                 // 11 ok
+  'greet Nobody',                                        // 12 unknownCharacter
+  'audio music "res://a.ogg"',                           // 13 still Dialogic's audio
+  'musical chairs, everyone.',                           // 14 text, not the mus event
 ];
 
 exports.prepare = root => {

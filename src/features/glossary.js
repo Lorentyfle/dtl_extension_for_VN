@@ -97,6 +97,112 @@ function parseGlossaryResource(text, file) {
   return entries;
 }
 
+// =============================================================================
+// GLOSSARY ENTRIES DIALOGIC CAN'T TRANSLATE (2.4.0)
+// =============================================================================
+// With translations on, Dialogic finds an entry's translation by the key
+// Glossary/<glossary id>/<entry id>/<property>; with no entry id (an entry
+// added by hand) or no glossary id, get_property_translation_key() returns ""
+// (Modules/Glossary/glossary_resource.gd:275-277) and the entry is never
+// translated. Dialogic's Update translations gives them ids
+// (Editor/Settings/CoreSettingsPages/csv_file.gd:243); the quick fix does what
+// DialogicUtil.get_next_translation_id() does (Core/DialogicUtil.gd:226).
+
+/** project.godot's `dialogic/translation/enabled`. @type {boolean} */
+let translationEnabled = false;
+/** The glossary files' problems (own collection: closing the .tres mustn't clear them). @type {vscode.DiagnosticCollection | null} */
+let glossaryCollection = null;
+
+/** @returns {vscode.DiagnosticCollection} */
+function glossaryDiagnostics() {
+  if (!glossaryCollection) { glossaryCollection = vscode.languages.createDiagnosticCollection('dtl-glossary'); }
+  return glossaryCollection;
+}
+
+/**
+ * The line of an entry's `"key": {` in a glossary .tres, or -1.
+ *
+ * @param {string[]} lines
+ * @param {string} key
+ * @returns {number}
+ */
+function findEntryLine(lines, key) {
+  const quoted = JSON.stringify(key);
+  return lines.findIndex(line => line.trimStart().startsWith(`${quoted}:`) && line.trimEnd().endsWith('{'));
+}
+
+/**
+ * Report the entries of one glossary file Dialogic can't translate.
+ *
+ * @param {string} text - the .tres
+ * @param {string} file - its res:// path
+ * @param {GlossaryEntry[]} parsed
+ */
+function publishGlossaryTranslationProblems(text, file, parsed) {
+  if (!translationEnabled || parsed.length === 0 || !state.projectRootUri) { return; }
+  const problems = require('../diagnostics/index');
+  const lines = text.split(/\r?\n/);
+  const diagnostics = [];
+  if (!parsed[0].glossaryId) {
+    const line = Math.max(0, lines.findIndex(candidate => candidate.trim() === '[resource]'));
+    problems.pushDiagnostic(diagnostics, 'glossaryMissingTranslationId', new vscode.Range(line, 0, line, lines[line].length),
+      'This glossary has no translation id (_translation_id): with translations on, none of its entries is translated. Dialogic\'s Settings > Translation > Update translations gives it one.');
+  } else {
+    for (const entry of parsed) {
+      if (entry.entryId) { continue; }
+      const line = findEntryLine(lines, entry.key);
+      if (line === -1) { continue; }
+      const start = lines[line].indexOf('"');
+      problems.pushDiagnostic(diagnostics, 'glossaryMissingTranslationId', new vscode.Range(line, start, line, start + JSON.stringify(entry.key).length),
+        `"${entry.key}" has no translation id (_translation_id), so Dialogic never translates it (glossary_resource.gd:275). Quick fix: give it one; then Dialogic's Update translations adds its CSV rows.`);
+    }
+  }
+  glossaryDiagnostics().set(project.resolveResourcePath(file), diagnostics);
+}
+
+/**
+ * Quick fix: give a glossary entry a translation id, the way Dialogic does
+ * (project.godot's dialogic/translation/id_counter + 1, written in hex).
+ *
+ * @param {vscode.TextDocument} document - the glossary .tres
+ * @param {vscode.Range} range
+ * @param {vscode.CodeActionContext} context
+ * @returns {Promise<vscode.CodeAction[]>}
+ */
+async function provideGlossaryFixes(document, range, context) {
+  const fixes = [];
+  const diagnostic = context.diagnostics.find(candidate => candidate.code === 'glossaryMissingTranslationId' && candidate.range.start.line !== undefined);
+  if (!diagnostic || !state.projectRootUri) { return fixes; }
+  const line = document.lineAt(diagnostic.range.start.line).text;
+  const key = (line.match(/^\s*("(?:[^"\\]|\\.)*")\s*:\s*\{\s*$/) || [])[1];
+  if (!key) { return fixes; }
+  const projectUri = vscode.Uri.joinPath(state.projectRootUri, 'project.godot');
+  const projectDoc = await vscode.workspace.openTextDocument(projectUri);
+  const projectText = projectDoc.getText();
+  const projectLines = projectText.split(/\r?\n/);
+  const section = projectLines.findIndex(candidate => candidate.trim() === '[dialogic]');
+  if (section === -1) { return fixes; }
+  let end = projectLines.findIndex((candidate, index) => index > section && /^\[.+\]\s*$/.test(candidate.trim()));
+  if (end === -1) { end = projectLines.length; }
+  const counterLine = projectLines.findIndex((candidate, index) => index > section && index < end && /^translation\/id_counter\s*=/.test(candidate.trim()));
+  const counter = (counterLine === -1 ? 16 : parseInt(projectLines[counterLine].split('=')[1], 10)) + 1;
+  if (!Number.isFinite(counter)) { return fixes; }
+  const id = counter.toString(16);
+  const indent = line.slice(0, line.length - line.trimStart().length);
+  const action = new vscode.CodeAction(`Give ${key} a translation id (${id}) - close Godot first: an open Godot keeps its own id counter`, vscode.CodeActionKind.QuickFix);
+  action.edit = new vscode.WorkspaceEdit();
+  action.edit.insert(document.uri, new vscode.Position(diagnostic.range.start.line + 1, 0), `${indent}"_translation_id": "${id}",${document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'}`);
+  if (counterLine === -1) {
+    action.edit.insert(projectUri, new vscode.Position(section + 1, 0), `translation/id_counter=${counter}${projectDoc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'}`);
+  } else {
+    action.edit.replace(projectUri, new vscode.Range(counterLine, 0, counterLine, projectLines[counterLine].length), `translation/id_counter=${counter}`);
+  }
+  action.diagnostics = [diagnostic];
+  action.isPreferred = true;
+  fixes.push(action);
+  return fixes;
+}
+
 /**
  * Re-read the glossary settings and files listed in project.godot.
  *
@@ -109,9 +215,14 @@ async function refreshGlossaries(dialogicSection) {
   glossaryDefaultColor = (colorMatch && resources.parseGodotColor(colorMatch[1])) || 'rgba(176, 224, 230, 1)';
   glossaryDefaultCaseSensitive = caseMatch ? caseMatch[1] === 'true' : true;
   const entries = [];
+  translationEnabled = /(?:^|\n)translation\/enabled\s*=\s*true/.test(dialogicSection);
+  glossaryDiagnostics().clear();
   for (const file of resources.gdArrayToStrings(filesMatch ? filesMatch[1] : '')) {
     try {
-      entries.push(...parseGlossaryResource(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(file))).toString('utf8'), file));
+      const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(file))).toString('utf8');
+      const parsed = parseGlossaryResource(text, file);
+      entries.push(...parsed);
+      publishGlossaryTranslationProblems(text, file, parsed);
     } catch (error) {
       console.error(`DTL Reader: glossary "${file}" (from project.godot) could not be read.`, error);
     }
@@ -183,6 +294,9 @@ function provideGlossaryHover(document, position) {
   if (extra) { markdown.appendMarkdown(`_${extra}_\n\n`); }
   const words = [entry.name, ...entry.alternatives].filter(word => word !== title);
   markdown.appendMarkdown(`Glossary \`${entry.file}\`${words.length > 0 ? ` - also written: ${words.map(word => `\`${word}\``).join(', ')}` : ''}`);
+  if (translationEnabled && (!entry.glossaryId || !entry.entryId)) {
+    markdown.appendMarkdown(`\n\n⚠ Not translated: ${entry.glossaryId ? 'this entry' : 'its glossary'} has no translation id.`);
+  }
   return new vscode.Hover(markdown, new vscode.Range(position.line, hit.start, position.line, hit.end));
 }
 
@@ -251,4 +365,6 @@ Object.assign(module.exports, {
   provideGlossaryDefinition,
   glossaryDecorationTypes,
   updateGlossaryDecorations,
+  provideGlossaryFixes,
+  publishGlossaryTranslationProblems,
 });

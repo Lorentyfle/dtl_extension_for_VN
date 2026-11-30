@@ -9,6 +9,7 @@ const timelineChecks = require('./timeline');
 const flow = require('./flow');
 const usage = require('./usage');
 const lineChecks = require('./lines');
+const structure = require('./structure');
 const csvTranslations = require('../translation/translations');
 
 // =============================================================================
@@ -38,6 +39,16 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unusedCharacter: 'hint',
   unusedPortrait: 'hint',
   unknownId: 'warning',
+  glossaryMissingTranslationId: 'warning',
+  unknownParameter: 'warning',
+  unknownShortcode: 'warning',
+  shortcodeSwallowsLines: 'error',
+  duplicateTranslationId: 'error',
+  duplicateLabel: 'error',
+  mixedIndent: 'warning',
+  indentJump: 'warning',
+  orphanBranch: 'error',
+  emptyBlock: 'warning',
   lineEventSyntax: 'error',
   unquotedValue: 'error',
   inlineComment: 'error',
@@ -140,6 +151,7 @@ function updateDiagnostics(document) {
     ...lineChecks.findTextReadAsEventDiagnostics(document),
     ...lineChecks.findInlineCommentDiagnostics(document),
     ...lineChecks.findUnquotedValueDiagnostics(document),
+    ...structure.findStructureDiagnostics(document),
     ...require('../features/custom-events').findUnknownIdDiagnostics(document),
     ...require('../features/addon-syntax').findLineEventDiagnostics(document),
   ];

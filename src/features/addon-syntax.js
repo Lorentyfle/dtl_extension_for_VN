@@ -54,6 +54,28 @@ const ROLE_TOKEN_TYPES = {
   tag: 'dtlTag',             // a ## @tag (2.6.0)
 };
 
+/** Dialogic's own line keywords (read before any addon adds its own): never taken over by a description. */
+const BUILT_IN_KEYWORDS = new Set(syntax.RESERVED_LINE_KEYWORDS);
+
+/** @param {any} value @returns {boolean} */
+const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * A JSON value source with only the expected types ({from: string, ids:
+ * string, extra / list: string arrays}).
+ *
+ * @param {object} source
+ * @returns {{from?: string, ids?: string, extra?: string[], list?: string[]}}
+ */
+function cleanValueSource(source) {
+  const out = {};
+  if (typeof source.from === 'string') { out.from = source.from; }
+  if (typeof source.ids === 'string') { out.ids = source.ids; }
+  if (Array.isArray(source.extra)) { out.extra = source.extra.map(String); }
+  if (Array.isArray(source.list)) { out.list = source.list.map(String); }
+  return out;
+}
+
 /** Line events by keyword. @type {Map<string, LineEvent>} */
 const lineEvents = new Map();
 /** Shortcode parameter roles: shortcode -> parameter -> role. @type {Map<string, Record<string, string>>} */
@@ -142,20 +164,26 @@ async function refreshAddonSyntax() {
       try { parsed = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8')); } catch (error) { continue; }
       if (!parsed || typeof parsed !== 'object') { continue; }
       syntaxFiles.push(resPath);
-      for (const [name, description] of Object.entries(parsed.events || {})) {
-        if (!description || typeof description !== 'object') { continue; }
-        if (description.line) {
+      for (const [name, description] of Object.entries(isPlainObject(parsed.events) ? parsed.events : {})) {
+        if (!isPlainObject(description)) { continue; }
+        if (typeof description.line === 'string') {
           const entry = events.DTL_ENTRIES.find(candidate => candidate.name === name) || null;
-          addLineEvent(name, description.line, description.roles || {}, description.values || {}, description.docs || {}, entry, resPath, description.description);
+          addLineEvent(name, description.line, description.roles, description.values, description.docs, entry, resPath, typeof description.description === 'string' ? description.description : '');
         } else {
-          shortcodeRoles.set(name, { ...(shortcodeRoles.get(name) || {}), ...(description.roles || {}) });
-          if (description.values) { shortcodeValues.set(name, { ...(shortcodeValues.get(name) || {}), ...description.values }); }
+          const roles = isPlainObject(description.roles) ? Object.fromEntries(Object.entries(description.roles).filter(([, role]) => typeof role === 'string')) : {};
+          shortcodeRoles.set(name, { ...(shortcodeRoles.get(name) || {}), ...roles });
+          if (isPlainObject(description.values)) {
+            const values = Object.fromEntries(Object.entries(description.values).filter(([, source]) => isPlainObject(source)).map(([key, source]) => [key, cleanValueSource(source)]));
+            shortcodeValues.set(name, { ...(shortcodeValues.get(name) || {}), ...values });
+          }
         }
       }
-      for (const [name, role] of Object.entries(parsed.roles || {})) {
-        if (role && typeof role === 'object' && !ROLE_TOKEN_TYPES[name]) { addonRoles.set(name, { color: String(role.color || ''), like: String(role.like || 'string') }); }
+      for (const [name, role] of Object.entries(isPlainObject(parsed.roles) ? parsed.roles : {})) {
+        if (isPlainObject(role) && !ROLE_TOKEN_TYPES[name]) { addonRoles.set(name, { color: typeof role.color === 'string' ? role.color : '', like: typeof role.like === 'string' && ROLE_TOKEN_TYPES[role.like] ? role.like : 'string' }); }
       }
-      for (const [name, tag] of Object.entries(parsed.comment_tags || {})) { commentTags.set(name, { ...tag, source: resPath }); }
+      for (const [name, tag] of Object.entries(isPlainObject(parsed.comment_tags) ? parsed.comment_tags : {})) {
+        if (isPlainObject(tag)) { commentTags.set(name, { ...tag, source: resPath }); }
+      }
     }
   }
 
@@ -163,7 +191,10 @@ async function refreshAddonSyntax() {
     syntax.RESERVED_LINE_KEYWORDS.add(definition.keyword);
     // Dialogic asks the extensions folder's events after its own; a custom
     // event normally recognizes its line by how it starts.
-    dialogicLines.customLineClaims.push({ event: definition.keyword, keyword: definition.keyword, source: definition.source, test: text => text.trim().startsWith(definition.keyword) });
+    // The keyword as a whole word: an addon's event is expected to check that
+    // in its is_valid_event() ("mus" must not take "musical chairs").
+    const claimPattern = new RegExp(`^[\\x00-\\x20]*${definition.keyword}(?![A-Za-z0-9_])`);
+    dialogicLines.customLineClaims.push({ event: definition.keyword, keyword: definition.keyword, source: definition.source, test: text => claimPattern.test(text) });
     if (!events.DTL_ENTRIES.some(entry => entry.name === definition.keyword && entry.type === 'command')) {
       events.DTL_ENTRIES.push({
         name: definition.keyword,
@@ -209,7 +240,11 @@ function valueSourcesFromTags(tags) {
  */
 function addLineEvent(name, line, roles, values, docs, entry, source, description) {
   const parsed = parseLineSyntax(line);
-  if (!parsed) { return; }
+  // A description can't take over one of Dialogic's own line keywords (audio, set...).
+  if (!parsed || BUILT_IN_KEYWORDS.has(parsed.keyword)) { return; }
+  roles = isPlainObject(roles) ? roles : {};
+  values = isPlainObject(values) ? Object.fromEntries(Object.entries(values).filter(([, source]) => isPlainObject(source)).map(([key, source]) => [key, cleanValueSource(source)])) : {};
+  docs = isPlainObject(docs) ? docs : {};
   const previous = lineEvents.get(parsed.keyword);
   const partNames = new Set(parsed.parts.map(part => part.name));
   const variables = (entry && entry.variables) || {};
@@ -294,24 +329,32 @@ function parseLineEvent(text) {
   if (!definition) { return null; }
   const result = { definition, keywordStart: indent, keywordEnd: indent + keyword.length, parts: [], options: null, missing: [] };
   let index = result.keywordEnd;
-  const end = (() => { const id = text.indexOf(' #id:', index); return id === -1 ? text.length : id; })();
+  const end = (() => { const id = text.slice(index).search(/\s#id:/); return id === -1 ? text.length : index + id; })();
   let partIndex = 0;
   while (index < end) {
     while (index < end && /\s/.test(text[index])) { index++; }
     if (index >= end) { break; }
-    if (text[index] === '[' && definition.hasOptions) {
-      const close = text.indexOf(']', index);
-      const optionsEnd = close === -1 ? end : close;
-      result.options = { start: index, end: optionsEnd, params: [] };
-      const paramPattern = /([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("([^"]*)"?|[^\s\]]*)/g;
-      const inner = text.slice(index + 1, optionsEnd);
-      let param;
-      while ((param = paramPattern.exec(inner)) !== null) {
-        const valueOffset = param[0].indexOf(param[2]) + (param[2].startsWith('"') ? 1 : 0);
-        const value = param[3] !== undefined ? param[3] : param[2];
-        result.options.params.push({ key: param[1], keyStart: index + 1 + param.index, value, valueStart: index + 1 + param.index + valueOffset, valueEnd: index + 1 + param.index + valueOffset + value.length });
+    if (text[index] === '[') {
+      // The closing "]", outside quotes.
+      let close = -1;
+      let quoted = false;
+      for (let at = index + 1; at < end; at++) {
+        if (text[at] === '"') { quoted = !quoted; } else if (text[at] === ']' && !quoted) { close = at; break; }
       }
-      index = close === -1 ? end : close + 1;
+      const optionsEnd = close === -1 ? end : close;
+      if (definition.hasOptions) {
+        result.options = { start: index, end: optionsEnd, params: [] };
+        const paramPattern = /([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("([^"]*)"?|[^\s\]]*)/g;
+        const inner = text.slice(index + 1, optionsEnd);
+        let param;
+        while ((param = paramPattern.exec(inner)) !== null) {
+          // The value comes after the "=" (not inside the key: [vol=v]).
+          const valueOffset = param[0].indexOf('=') + param[0].slice(param[0].indexOf('=') + 1).indexOf(param[2]) + 1 + (param[2].startsWith('"') ? 1 : 0);
+          const value = param[3] !== undefined ? param[3] : param[2];
+          result.options.params.push({ key: param[1], keyStart: index + 1 + param.index, value, valueStart: index + 1 + param.index + valueOffset, valueEnd: index + 1 + param.index + valueOffset + value.length });
+        }
+      }
+      index = close === -1 ? end : close + 1; // always moves on (no options declared: the bracket is skipped)
       continue;
     }
     let tokenEnd = index;
@@ -381,7 +424,8 @@ function collectRoleRanges(document) {
     if (parsed) {
       out.push({ line, start: parsed.keywordStart, length: parsed.keywordEnd - parsed.keywordStart, role: 'command' });
       for (const written of parsed.parts) {
-        if (written.end > written.start) { out.push({ line, start: written.start, length: written.end - written.start, role: written.part.role }); }
+        // A {variable} part keeps the reader's own colours (no overlapping tokens).
+        if (written.end > written.start && !written.value.includes('{')) { out.push({ line, start: written.start, length: written.end - written.start, role: written.part.role }); }
       }
       for (const param of (parsed.options && parsed.options.params) || []) {
         out.push({ line, start: param.keyStart, length: param.key.length, role: 'option' });
@@ -608,8 +652,8 @@ function findLineEventDiagnostics(document) {
             `Unknown ${parsed.definition.keyword} ${written.part.name} "${written.value}": not in the project's ids (${customEvents.idsFile()}, ${values.ids}).`);
         }
       }
-      if (written.part.role === 'character' && state.projectRootUri && state.cachedCharacterNames && !written.value.startsWith('{')
-        && !state.cachedCharacterNames.has(syntax.stripCharacterNameQuotes(written.value))) {
+      if (written.part.role === 'character' && state.projectRootUri && state.declaredProjectData.characters && !written.value.startsWith('{')
+        && !(state.cachedCharacterNames || []).includes(syntax.stripCharacterNameQuotes(written.value))) {
         problems.pushDiagnostic(diagnostics, 'unknownCharacter', new vscode.Range(line, written.start, line, written.end),
           `"${written.value}" is not a character of the project.`);
       }
