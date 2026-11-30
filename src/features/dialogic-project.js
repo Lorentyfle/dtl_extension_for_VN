@@ -52,17 +52,23 @@ async function refreshDialogicProjectData(dialogicSection) {
   projectAnimations = null;
   const folderMatch = dialogicSection.match(/(?:^|\n)extensions_folder\s*=\s*"([^"]*)"/);
   const extensions = (folderMatch ? folderMatch[1] : 'res://addons/dialogic_additions/').replace(/\/?$/, '/');
-  const animationScripts = state.projectRootUri ? state.cachedResourcePaths.filter(resPath => resPath.endsWith('.gd')
-    && (resPath.startsWith('res://addons/dialogic/Modules/Character/DefaultAnimations/') || resPath.startsWith(extensions))) : [];
+  // Any script of the project may be an animation an indexer registers: all .gd
+  // files defining _get_named_variations() are read (a .gdc can't be: then nothing is checked).
+  const animationScripts = state.projectRootUri ? state.cachedResourcePaths.filter(resPath => resPath.endsWith('.gd')) : [];
+  let unreadable = state.projectRootUri ? state.cachedResourcePaths.some(resPath => resPath.endsWith('.gdc') && resPath.startsWith('res://addons/')) : false;
+  void extensions;
   const found = { in: new Set(), out: new Set(), action: new Set(), crossfade: new Set(), all: new Set(), paths: new Set() };
   for (const resPath of animationScripts) {
     let text;
     try { text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8'); } catch (error) { continue; }
     const header = text.match(/func\s+_get_named_variations\s*\([^)]*\)[^:\n]*:/);
     if (!header) { continue; }
-    const open = text.indexOf('{', header.index + header[0].length);
-    const body = open === -1 ? null : resources.extractBalancedBraces(text, open);
-    if (body === null) { continue; }
+    // Only a dictionary the function returns as written (`return {...}`); one built in code can't be read.
+    const nextFunction = text.indexOf('\nfunc ', header.index + header[0].length);
+    const functionText = text.slice(header.index + header[0].length, nextFunction === -1 ? text.length : nextFunction);
+    const returned = functionText.match(/\breturn\s*\{/);
+    const body = returned ? resources.extractBalancedBraces(text, header.index + header[0].length + returned.index + returned[0].length - 1) : null;
+    if (body === null || resources.extractTopLevelDictEntries(body).length === 0) { unreadable = true; continue; }
     found.paths.add(resPath);
     for (const entry of resources.extractTopLevelDictEntries(body)) {
       const name = entry.key.toLowerCase();
@@ -73,7 +79,7 @@ async function refreshDialogicProjectData(dialogicSection) {
   }
   const replace = (list, names) => { list.length = 0; list.push(...names); };
   if (found.all.size > 0) {
-    projectAnimations = found;
+    projectAnimations = unreadable ? null : found; // an animation that can't be read: suggestions only, nothing checked
     replace(events.DTL_ANIMATION_JOIN, [...found.in].map(prettyName).sort());
     replace(events.DTL_ANIMATION_LEAVE, [...found.out].map(prettyName).sort());
     replace(events.DTL_ANIMATION_UPDATE, [...found.action].map(prettyName).sort());
@@ -87,14 +93,22 @@ async function refreshDialogicProjectData(dialogicSection) {
 
   // ---- styles (Modules/Style/DialogicStylesUtil.gd: each style resource's name)
   projectStyles = null;
+  // Dialogic looks styles up in project.godot's dialogic/layout/style_directory
+  // ({name: path}, subsystem_styles.gd); without it, the style_list's names.
+  const directoryMatch = dialogicSection.match(/(?:^|\n)layout\/style_directory\s*=\s*\{/);
+  const directoryBody = directoryMatch ? resources.extractBalancedBraces(dialogicSection, directoryMatch.index + directoryMatch[0].length - 1) : null;
   const styleListMatch = dialogicSection.match(/(?:^|\n)layout\/style_list\s*=\s*(\[[^\]]*\])/);
-  if (styleListMatch && state.projectRootUri) {
+  if (directoryBody !== null) {
+    projectStyles = new Set(resources.scanDictEntries(directoryBody).map(entry => entry.key));
+    events.DTL_ATTRIBUTE_VALUE_SUGGESTIONS.style = { name: [...projectStyles] };
+  } else if (styleListMatch && state.projectRootUri) {
     const styles = new Set();
     for (const stylePath of resources.gdArrayToStrings(styleListMatch[1])) {
       try {
         const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(stylePath))).toString('utf8');
+        // Godot doesn't save a default value: a style left named "Style" has no name line.
         const name = (text.slice(Math.max(0, text.indexOf('[resource]'))).match(/(?:^|\n)name\s*=\s*"([^"]*)"/) || [])[1];
-        if (name) { styles.add(name); }
+        styles.add(name || 'Style');
       } catch (error) { /* a missing style file: Dialogic skips it too */ }
     }
     projectStyles = styles;

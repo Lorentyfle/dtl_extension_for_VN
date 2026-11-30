@@ -78,8 +78,9 @@ function activate(context) {
   // changing doesn't affect its res:// path), so change events are ignored
   // to avoid needless rescans while e.g. an image is being edited.
   const resourceWatcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
-  resourceWatcher.onDidCreate(project.refreshResourcePaths);
-  resourceWatcher.onDidDelete(project.refreshResourcePaths);
+  const onResourceListed = async () => { await project.refreshResourcePaths(); problems.refreshAllDiagnostics(); }; // missingPath follows
+  resourceWatcher.onDidCreate(onResourceListed);
+  resourceWatcher.onDidDelete(onResourceListed);
   context.subscriptions.push(resourceWatcher);
   // .dch (character) and .tscn (LayeredPortrait scene) files feed the
   // (mood) and extra_data="set ..." autocomplete - a full project.godot

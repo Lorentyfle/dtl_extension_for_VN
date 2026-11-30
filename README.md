@@ -263,6 +263,13 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | A bracket event Dialogic doesn't see as finished: no closing `]`, or `] #id:…` in a Dialogic that isn't patched for it (read from the project's `addons/dialogic/Resources/event.gd`) - the lines after it are glued into it | error |
 | `[name key="..."]` that is no event of the project (shown as text) / a parameter a bracket event doesn't have (ignored) | warning |
 | A line event missing a part (`id_audio music`) | error |
+| **An expression that fails in the game** (Dialogic replaces each innermost `{...}` by its value, then Godot's Expression runs): a syntax error, a single `=`, a missing `and` / `or`, a variable written without braces, an autoload member that doesn't exist, a bool or a text in arithmetic (`{1+{a bool}}`), braces left for Godot (`{{x}} == 1`), braces nested more than one level in a text. In a text or a `do` argument (`badExpression`), an `if` / `elif` / `[if]` (`badCondition`) | error |
+| A `set` that sets nothing: `==`, no value, an unquoted text (read as an expression), `+=` on a bool, `-=` on a text, `+=` on a text with anything but a "text" | error |
+| An `if :` with no condition (Dialogic treats it as true) | warning |
+| `range(0, 1)` and other ranges of one value | hint |
+| `do Autoload.function()` that doesn't exist, or with the wrong number of arguments | error |
+| `[text_input var=]` naming no variable (Dialogic refuses to set it) | error |
+| A portrait animation the project's Dialogic doesn't have, a style it doesn't list, a `res://` file that doesn't exist | warning |
 | With translations on, a glossary entry (or glossary) without a translation id: Dialogic never translates it | warning |
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |

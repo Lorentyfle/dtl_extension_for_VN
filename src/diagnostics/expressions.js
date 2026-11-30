@@ -52,11 +52,14 @@ function projectContext() {
       if (found) { return found.kind; }
       if (symbols.signals && symbols.signals.has(member)) { return 'signal'; }
       if (symbols.classes && symbols.classes.has(member)) { return 'class'; }
+      if (symbols.hidden && symbols.hidden.has(member)) { return 'function'; } // a "_" member (not suggested, but there)
       // Inherited members: only Node / Object / RefCounted ones are known here;
       // a script extending anything else (a parent script, Control...) can't be checked.
       const base = symbols.extendsName || 'RefCounted';
       if (!['Node', 'Object', 'RefCounted'].includes(base)) { return undefined; }
-      return ENGINE_MEMBERS.has(member) ? 'function' : null;
+      // Godot's Node / Object API is large: a known member, or one named like
+      // its methods (set_, get_, is_, rpc...), is never reported.
+      return ENGINE_MEMBERS.has(member) || ENGINE_MEMBER_PREFIX.test(member) ? 'function' : null;
     },
   };
 }
@@ -73,8 +76,13 @@ const ENGINE_MEMBERS = new Set([
   'get_node', 'get_node_or_null', 'has_node', 'find_child', 'find_children', 'get_parent', 'get_tree', 'get_viewport', 'get_window', 'is_inside_tree',
   'is_node_ready', 'queue_free', 'get_path', 'get_index', 'move_child', 'reparent', 'set_process', 'set_physics_process', 'set_process_input',
   'is_processing', 'add_to_group', 'remove_from_group', 'is_in_group', 'get_groups', 'duplicate', 'print_tree', 'propagate_call', 'ready', 'tree_entered',
-  'tree_exiting', 'tree_exited', 'child_entered_tree', 'child_exiting_tree', 'renamed',
+  'tree_exiting', 'tree_exited', 'child_entered_tree', 'child_exiting_tree', 'renamed', 'process_priority', 'process_physics_priority',
+  'editor_description', 'multiplayer', 'physics_interpolation_mode', 'auto_translate_mode', 'process_thread_group', 'add_sibling', 'can_process',
+  'print_tree_pretty', 'create_tween', 'set_block_signals', 'is_blocking_signals', 'show', 'hide', 'visible',
 ]);
+
+/** Names shaped like Godot's Node / Object methods (create_tween, set_process_mode, get_path_to, rpc_id...). */
+const ENGINE_MEMBER_PREFIX = /^(?:set_|get_|is_|has_|can_|add_|remove_|create_|print_|notify_|rpc|call_|emit_|connect|propagate_|update_|queue_|request_|force_|reset_|find_|move_|replace_|atr)/;
 
 /** The diagnostic code of a problem found in a context. */
 const codeFor = (problem, fallback) => (problem.kind === 'unknownMember' ? 'unknownVariable' : fallback);
@@ -187,8 +195,12 @@ function findExpressionDiagnostics(document) {
           const info = memberKind === 'function' && symbols && symbols.functions.get(call[2]);
           if (info) {
             const params = splitArguments(info.params).map(param => param.text).filter(Boolean);
-            const required = params.filter(param => !param.includes('=')).length;
-            if (args.length > params.length || args.length < required) {
+            const variadic = params.some(param => param.startsWith('...')); // func f(...args): any count (Godot 4.5+)
+            const required = params.filter(param => !param.includes('=') && !param.startsWith('...')).length;
+            // Dialogic splits arguments with its own regex: a constructor or a dictionary
+            // with commas inside isn't counted the same way, so the count is skipped then.
+            const countable = !args.some(arg => /[({][^)}]*,/.test(arg.text));
+            if (countable && ((!variadic && args.length > params.length) || args.length < required)) {
               report('unknownDoCall', event.line, open, close + 1,
                 `${call[1]}.${call[2]}(${info.params}) takes ${required === params.length ? params.length : `${required} to ${params.length}`} argument${params.length === 1 ? '' : 's'}, not ${args.length}: the call fails in the game.`);
             }
@@ -314,7 +326,8 @@ function isGodotLiteral(text) {
   const value = text.trim();
   return /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || /^"(?:[^"\\]|\\.)*"$/.test(value) || /^'(?:[^'\\]|\\.)*'$/.test(value)
     || /^(?:true|false|null|inf|nan)$/.test(value) || /^&"/.test(value) || /^\^"/.test(value)
-    || (/^\[.*\]$/.test(value) && !value.includes('{')) || /^[A-Z][A-Za-z0-9]*\([\d\s.,-]*\)$/.test(value);
+    || (/^\[.*\]$/.test(value) && !value.includes('{')) || /^[A-Z][A-Za-z0-9]*\(.*\)$/.test(value)
+    || /^\{\s*\}$/.test(value) || /^\{\s*"/.test(value); // {} and {"key": ...}: str_to_var reads a dictionary
 }
 
 /**

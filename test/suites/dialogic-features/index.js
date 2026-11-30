@@ -33,6 +33,7 @@ exports.run = suite(async () => {
   check('else= suggests hide / disable / default', elseValues.includes('hide') && elseValues.includes('disable'), elseValues);
   const positions = await completion(20, 19);
   check('join suggests the project\'s own positions (stage_left)', positions.includes('stage_left') && !positions.includes('leftmost'), positions);
+  check('review regressions: a folder, a default-named style, {} argument (lines 21-23)', !all.some(d => [21, 22, 23].includes(d.line)), all);
   const animationsAfter = await completion(4, 46);
   void animationsAfter;
 });

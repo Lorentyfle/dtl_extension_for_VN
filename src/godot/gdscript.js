@@ -161,7 +161,7 @@ function parseGdEnumBody(bodyLines) {
  * @returns {GdScriptSymbols}
  */
 function parseGdScript(text) {
-  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map(), signals: new Set(), classes: new Set(), extendsName: '' };
+  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map(), signals: new Set(), classes: new Set(), hidden: new Set(), extendsName: '' };
   const lines = text.split(/\r?\n/);
   let pendingDocLines = [];
   let seenMember = false;
@@ -208,7 +208,7 @@ function parseGdScript(text) {
 
     if (/^(?:extends|class_name)\b/.test(code)) {
       if (pendingDocLines.length > 0 && !symbols.doc) { symbols.doc = takeDoc(); }
-      const base = code.match(/^extends\s+("?[^"\s]+"?)/);
+      const base = code.match(/\bextends\s+("?[^"\s]+"?)/); // also `class_name Hud extends CanvasLayer`
       if (base) { symbols.extendsName = base[1].replace(/"/g, ''); } // what the script inherits from (members not listed here)
       continue;
     }
@@ -227,7 +227,7 @@ function parseGdScript(text) {
       const joined = joinUntilBracketCloses(lines, i, openIndex);
       if (!joined) { continue; }
       i = joined.lastLineIndex;
-      if (name.startsWith('_')) { continue; }
+      if (name.startsWith('_')) { symbols.hidden.add(name); continue; } // not suggested, but it exists
       const params = joined.text.slice(openIndex + 1, joined.closeIndex).replace(/\s+/g, ' ').replace(/,\s*$/, '').trim();
       const returnMatch = joined.text.slice(joined.closeIndex + 1).match(/^\s*->\s*([A-Za-z_][A-Za-z0-9_.\[\], ]*?)\s*:/);
       symbols.functions.set(name, { params, returnType: returnMatch ? returnMatch[1] : null, doc, isStatic: !!funcMatch[1], line: declarationLine });
@@ -238,7 +238,7 @@ function parseGdScript(text) {
     if (varMatch) {
       seenMember = true;
       const doc = joinGdDocs(takeDoc(), trailingGdDoc(rawLine));
-      if (varMatch[2].startsWith('_')) { continue; }
+      if (varMatch[2].startsWith('_')) { symbols.hidden.add(varMatch[2]); continue; }
       // A trailing ':' opens a setter/getter block - not part of the value.
       const rest = varMatch[3].replace(/:\s*$/, '').trim();
       const typedMatch = rest.match(/^(?::\s*([^=]+?))?\s*(?::?=\s*(.*))?$/);
@@ -257,7 +257,7 @@ function parseGdScript(text) {
     if (constMatch) {
       seenMember = true;
       const doc = joinGdDocs(takeDoc(), trailingGdDoc(rawLine));
-      if (constMatch[1].startsWith('_')) { continue; }
+      if (constMatch[1].startsWith('_')) { symbols.hidden.add(constMatch[1]); continue; }
       symbols.constants.set(constMatch[1], { type: constMatch[2] ? constMatch[2].trim() : null, value: constMatch[3].trim(), doc, line: i });
       continue;
     }
