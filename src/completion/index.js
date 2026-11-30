@@ -38,6 +38,9 @@ function provideTimelineCompletions(document, position, token, context) {
   const line = document.lineAt(position.line).text;
   const beforeCursor = line.substring(0,position.character);
   const items = [];
+  // A project line event (id_audio music ...): features/addon-syntax.js completes it.
+  const lineEvent = require('../features/addon-syntax').parseLineEvent(beforeCursor);
+  if (lineEvent && position.character > lineEvent.keywordEnd) { return undefined; }
   // The character that auto-opened the suggest widget (one of the
   // trigger characters registered below), or null when the person
   // is typing a word or asked explicitly with Ctrl+Space. Contexts

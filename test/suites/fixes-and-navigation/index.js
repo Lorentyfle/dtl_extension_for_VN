@@ -205,6 +205,6 @@ exports.run = suite(async () => {
     check('Laripo.dch created with happy portrait', laripo.includes('&"display_name": "Laripo"') && laripo.includes('&"default_portrait": "happy"') && laripo.includes('&"happy": {'), laripo);
     await sleep(1500);
     const after = vscode.languages.getDiagnostics(uri).map(d => `${d.range.start.line}:${d.code}`);
-    check('diagnostics gone for added things', !after.some(x => /^(11|18|19|20):/.test(x)), after);
+    check('diagnostics gone for added things', !after.some(x => /^(11|18|19|20):(?!emptyBlock)/.test(x)), after);
   }
 });

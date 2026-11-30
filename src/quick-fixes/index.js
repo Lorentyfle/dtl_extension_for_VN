@@ -51,6 +51,74 @@ function createReplaceFix(title, uri, range, text, diagnostic, isPreferred = fal
 }
 
 /**
+ * Fixes for a line Dialogic reads as an event (textReadAsEvent): quote the
+ * speaker name, capitalize the first letter, or turn a dialogue dash into
+ * "–" / "—" (no event claims them).
+ *
+ * @param {vscode.TextDocument} document
+ * @param {vscode.Diagnostic} diagnostic
+ * @returns {vscode.CodeAction[]}
+ */
+function createTextReadAsEventFixes(document, diagnostic) {
+  const dialogicLines = require('../timeline/dialogic-lines');
+  const line = diagnostic.range.start.line;
+  const text = document.lineAt(line).text;
+  const start = text.length - dialogicLines.stripLeft(text).length;
+  const rest = text.slice(start);
+  const fixes = [];
+  if (rest.startsWith('-')) {
+    for (const dash of ['–', '—']) {
+      fixes.push(createReplaceFix(`Use "${dash}" (a dialogue dash, not a choice)`, document.uri, new vscode.Range(line, start, line, start + 1), dash, diagnostic, dash === '–'));
+    }
+    return fixes;
+  }
+  const speaker = dialogicLines.SPEAKER_PATTERN.exec(rest);
+  if (speaker) {
+    fixes.push(createReplaceFix(`Quote the speaker name: "${speaker[1]}"`, document.uri, new vscode.Range(line, start, line, start + speaker[1].length), `"${speaker[1]}"`, diagnostic, true));
+  }
+  if (/^\p{Ll}/u.test(rest)) {
+    fixes.push(createReplaceFix('Capitalize the first letter', document.uri, new vscode.Range(line, start, line, start + 1), rest[0].toUpperCase(), diagnostic, !speaker));
+  }
+  return fixes;
+}
+
+/**
+ * Move a mid-line "# comment" of a command line onto its own line above.
+ *
+ * @param {vscode.TextDocument} document
+ * @param {vscode.Diagnostic} diagnostic
+ * @returns {vscode.CodeAction[]}
+ */
+function createInlineCommentFixes(document, diagnostic) {
+  const line = diagnostic.range.start.line;
+  const text = document.lineAt(line).text;
+  const hash = diagnostic.range.start.character;
+  if (text[hash] !== '#') { return []; }
+  const indent = text.slice(0, text.length - text.trimStart().length);
+  const comment = text.slice(hash).trim();
+  const command = text.slice(0, hash).trimEnd();
+  const eol = documentEol(document);
+  let title = 'Move the comment to its own line above';
+  let replacement = `${indent}${comment}${eol}${command}`;
+  if (/^elif\b/.test(text.trimStart())) {
+    // Above an elif, a comment would end the if/elif chain (a comment can't
+    // contain events: event_end_branch.gd find_next_index stops at it): it
+    // goes inside the elif's block instead.
+    const next = line + 1 < document.lineCount ? document.lineAt(line + 1).text : '';
+    const nextIndent = next.slice(0, next.length - next.trimStart().length);
+    const bodyIndent = next.trim() !== '' && nextIndent.length > indent.length ? nextIndent : `${indent}\t`;
+    title = 'Move the comment into the elif block';
+    replacement = `${command}${eol}${bodyIndent}${comment}`;
+  }
+  const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+  action.edit = new vscode.WorkspaceEdit();
+  action.edit.replace(document.uri, new vscode.Range(line, 0, line, text.length), replacement);
+  action.diagnostics = [diagnostic];
+  action.isPreferred = true;
+  return [action];
+}
+
+/**
  * "Change to ..." fixes for a misspelled name: its closest candidates,
  * replacing the diagnostic's range. Only the closest one is preferred,
  * and only when it's the single suggestion.
@@ -313,7 +381,7 @@ async function provideDiagnosticCodeActions(document, range, context) {
         break;
       case 'unknownId': {
         const customEvents = require('../features/custom-events');
-        const found = customEvents.findIdAt(document, diagnostic);
+        const found = customEvents.findIdAt(document, diagnostic) || require('../features/addon-syntax').findLineEventIdAt(document, diagnostic);
         if (!found) { break; }
         const known = [...(customEvents.cachedIds.get(found.key) || [])];
         const close = createDidYouMeanFixes(document, diagnostic, found.id, known);
@@ -328,6 +396,15 @@ async function provideDiagnosticCodeActions(document, range, context) {
         }
         break;
       }
+      case 'textReadAsEvent':
+        fixes.push(...createTextReadAsEventFixes(document, diagnostic));
+        break;
+      case 'inlineComment':
+        fixes.push(...createInlineCommentFixes(document, diagnostic));
+        break;
+      case 'unquotedValue':
+        fixes.push(createReplaceFix('Add the quotes', document.uri, diagnostic.range, `"${typed}"`, diagnostic, true));
+        break;
       case 'dchMissingScene':
         fixes.push(...createDidYouMeanFixes(document, diagnostic, typed,
           state.cachedResourcePaths.filter(resPath => events.RESOURCE_EXTENSIONS.scene.includes(resPath.slice(resPath.lastIndexOf('.') + 1).toLowerCase()))));

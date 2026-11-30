@@ -143,13 +143,13 @@ async function readProjectGodotData() {
     cachedTimelineLabels = new Map();
     state.cachedTimelineLines = new Map();
     state.cachedScriptStrings = new Set();
-    await customEvents.refreshCustomEvents('');
     state.cachedGlossaryEntries = [];
     state.cachedGlossaryFiles = [];
     state.glossaryPatternsKey = null;
     state.declaredProjectData = { characters: false, variables: false, timelines: false };
     state.projectRootUri = null;
     state.cachedResourcePaths = [];
+    await customEvents.refreshCustomEvents(''); // after the project is gone: its custom events and line events go too
     problems.refreshAllDiagnostics();
     return;
   }

@@ -2,7 +2,7 @@
   "name": "dtl-reader",
   "displayName": "DTL Reader",
   "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, translation tools and Play in Godot.",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "publisher": "lorentyfle",
   "license": "MIT",
   "icon": "./icons/favicon.png",
@@ -73,6 +73,17 @@
         }
       },
       {
+        "id": "dtl-glossary",
+        "aliases": [
+          "Dialogic Glossary"
+        ],
+        "configuration": "./dch-language-configuration.json",
+        "icon": {
+          "light": "./icons/dtl.svg",
+          "dark": "./icons/favicon.svg"
+        }
+      },
+      {
         "id": "dtl-translation",
         "aliases": [
           "DTL Translation"
@@ -96,6 +107,11 @@
         "language": "dch",
         "scopeName": "source.dch",
         "path": "./syntaxes/dch.tmLanguage.json"
+      },
+      {
+        "language": "dtl-glossary",
+        "scopeName": "source.dtl-glossary",
+        "path": "./syntaxes/dtl-glossary.tmLanguage.json"
       },
       {
         "language": "dtl-translation",
@@ -147,6 +163,73 @@
         "path": "./themes/dtl-color-theme-high-contrast.json"
       }
     ],
+    "semanticTokenTypes": [
+      {
+        "id": "dtlCommand",
+        "superType": "keyword",
+        "description": "An addon's line event keyword (like join, audio)."
+      },
+      {
+        "id": "dtlKind",
+        "superType": "type",
+        "description": "A kind, like audio's channel."
+      },
+      {
+        "id": "dtlId",
+        "superType": "string",
+        "description": "An id of the project's ids file."
+      },
+      {
+        "id": "dtlCharacter",
+        "superType": "class",
+        "description": "A character name."
+      },
+      {
+        "id": "dtlPortrait",
+        "superType": "variable",
+        "description": "A portrait (mood) name."
+      },
+      {
+        "id": "dtlPath",
+        "superType": "string",
+        "description": "A res:// path."
+      },
+      {
+        "id": "dtlLabel",
+        "superType": "label",
+        "description": "A label name."
+      },
+      {
+        "id": "dtlVariable",
+        "superType": "variable",
+        "description": "A Dialogic variable."
+      },
+      {
+        "id": "dtlString",
+        "superType": "string",
+        "description": "Text."
+      },
+      {
+        "id": "dtlNumber",
+        "superType": "number",
+        "description": "A number."
+      },
+      {
+        "id": "dtlBool",
+        "superType": "keyword",
+        "description": "true / false."
+      },
+      {
+        "id": "dtlOption",
+        "superType": "property",
+        "description": "A shortcode parameter's name."
+      },
+      {
+        "id": "dtlTag",
+        "superType": "decorator",
+        "description": "A ## @tag of a comment."
+      }
+    ],
     "semanticTokenScopes": [
       {
         "language": "dtl",
@@ -165,6 +248,45 @@
           ],
           "function": [
             "support.function.dtl"
+          ],
+          "dtlCommand": [
+            "keyword.control.command.dtl"
+          ],
+          "dtlKind": [
+            "support.type.audio-kind.dtl"
+          ],
+          "dtlId": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlCharacter": [
+            "entity.name.character.dtl"
+          ],
+          "dtlPortrait": [
+            "variable.other.emotion.dtl"
+          ],
+          "dtlPath": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlLabel": [
+            "entity.name.label.dtl"
+          ],
+          "dtlVariable": [
+            "variable.other.dtl"
+          ],
+          "dtlString": [
+            "string.quoted.double.dtl"
+          ],
+          "dtlNumber": [
+            "constant.numeric.dtl"
+          ],
+          "dtlBool": [
+            "constant.language.boolean.dtl"
+          ],
+          "dtlOption": [
+            "entity.other.attribute-name.dtl"
+          ],
+          "dtlTag": [
+            "keyword.control.choice.dtl"
           ]
         }
       }
@@ -381,6 +503,19 @@
         "title": "Diagnostics",
         "order": 3,
         "properties": {
+          "dtlReader.glossary.ownLanguage": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open the glossary files project.godot lists (`dialogic/glossary/glossary_files`) as **Dialogic Glossary**: coloured with the DTL palette like `.dch` files, with hover documentation and suggestions for the entry fields. Off: they keep the language another extension (e.g. the Godot extension) gives `.tres` files."
+          },
+          "dtlReader.roles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"machine\": {\"color\": \"#B48EFF\"}}`), by role name, e.g. `{\"machine\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
+          },
           "dtlReader.diagnostics.unresolvedJump": {
             "type": "string",
             "enum": [
@@ -479,6 +614,286 @@
             "default": "italic",
             "order": 43,
             "markdownDescription": "Style of the custom events' names (`#dtlReader.customEvents.highlight#`)."
+          },
+          "dtlReader.diagnostics.textReadAsEvent": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle\u2026\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
+            "order": 44
+          },
+          "dtlReader.diagnostics.inlineComment": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A \"#\" in the middle of a command line: Dialogic only treats a line STARTING with \"#\" as a comment, so the rest is part of the event and breaks it.",
+            "order": 45
+          },
+          "dtlReader.diagnostics.unquotedValue": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A shortcode value without quotes (time=1.5): Dialogic only reads key=\"value\" and silently ignores it.",
+            "order": 46
+          },
+          "dtlReader.diagnostics.lineEventSyntax": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. id_audio without its id.",
+            "order": 47
+          },
+          "dtlReader.diagnostics.emptyBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An if / elif / else with nothing indented under it (usually a missing tab on the lines after it). An empty choice option is valid and not reported.",
+            "order": 48
+          },
+          "dtlReader.diagnostics.orphanBranch": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An elif / else with no if or elif right before it at the same indent, or after an else: Dialogic never runs its block.",
+            "order": 49
+          },
+          "dtlReader.diagnostics.indentJump": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A line indented under a line that opens no block, or two levels deeper than the line above.",
+            "order": 50
+          },
+          "dtlReader.diagnostics.mixedIndent": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An indent that mixes tabs and spaces differently from the timeline's first indent: Dialogic measures levels by length and prints 'varying indentation'.",
+            "order": 51
+          },
+          "dtlReader.diagnostics.duplicateLabel": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "The same label twice in one timeline: jumps only ever reach the first one.",
+            "order": 52
+          },
+          "dtlReader.diagnostics.duplicateTranslationId": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "The same #id: on two lines (copy-paste): both get the same translation.",
+            "order": 53
+          },
+          "dtlReader.diagnostics.shortcodeSwallowsLines": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A bracket event Dialogic doesn't see as finished (no closing ], or ] followed by #id: in an unpatched Dialogic): the lines after it are glued into it and never run.",
+            "order": 54
+          },
+          "dtlReader.diagnostics.unknownShortcode": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A line starting like a shortcode ([name key=\"...\"]) that is no event of the project: Dialogic shows it as text.",
+            "order": 55
+          },
+          "dtlReader.diagnostics.unknownParameter": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A parameter a bracket event doesn't have: Dialogic ignores it.",
+            "order": 56
+          },
+          "dtlReader.diagnostics.glossaryMissingTranslationId": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "With translations on, a glossary entry without a translation id (or a glossary without one): Dialogic never translates it.",
+            "order": 57
           },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",

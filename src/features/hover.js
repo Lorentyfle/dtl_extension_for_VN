@@ -31,6 +31,8 @@ const bbcodePreview = require('./bbcode-preview');
  */
 function provideTimelineHover(document, position) {
   const line = document.lineAt(position.line).text;
+  // A project line event (id_audio music ...): features/addon-syntax.js documents it.
+  if (require('./addon-syntax').parseLineEvent(line)) { return undefined; }
   // -------------------------------------------------------------------
   // Bracket commands
   //

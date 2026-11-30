@@ -30,7 +30,7 @@
 
     "operator": {
       "patterns": [
-        { "name": "keyword.operator.dtl", "match": "(==|!=|>=|<=|>|<|\\+=|-=|=)" }
+        { "name": "keyword.operator.dtl", "match": "(==|!=|>=|<=|>|<|\\+=|-=|\\*=|/=|=)" }
       ]
     },
 
@@ -42,7 +42,7 @@
 
     "comments": {
       "patterns": [
-        { "name": "comment.line.number-sign.dtl", "match": "#(?!id:).*$" }
+        { "name": "comment.line.number-sign.dtl", "comment": "Only a line STARTING with # is a comment in Dialogic (Modules/Comment/event_comment.gd:50); a # later in a line is part of the event or the text.", "match": "^\\s*#(?!id:).*$" }
       ]
     },
 
@@ -60,11 +60,11 @@
         {
           "comment": "A character name is either a bare identifier, or a double/single-quoted string - the quoted form lets a name contain spaces or symbols that wouldn't otherwise be valid (e.g. join \"John Smith\" left).",
           "name": "entity.name.character.dtl",
-          "match": "(?<=\\b(join|update|leave)\\s)(?:\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|[\\p{L}_][\\p{L}0-9_]*)"
+          "match": "(?<=\\b(join|update|leave)\\s)(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)"
         },
         {
           "comment": "Optional mood/emotion tag right after the character name, e.g. 'join John (default) left'. Reuses the same variable.other.emotion.dtl scope as extra_data=\"set ...\" below and the dialogue-speaker mood tag in #dialogue, so all three read as one consistent concept in the theme. The lookbehind's character-name alternation mirrors entity.name.character.dtl above so a quoted name is recognized here too.",
-          "match": "(?<=\\b(?:join|update)\\s+(?:\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|[\\p{L}_][\\p{L}0-9_]*)\\s)(\\()([\\p{L}_][\\p{L}0-9_]*)(\\))",
+          "match": "(?<=\\b(?:join|update)\\s+(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s)(\\()([^()\\r\\n]+)(\\))",
           "captures": {
             "1": { "name": "punctuation.definition.emotion.begin.dtl" },
             "2": { "name": "variable.other.emotion.dtl" },
@@ -156,7 +156,7 @@
         {
           "name": "markup.custom-balise.dtl",
           "comment": "Any other BBCode tag or personalized balise, e.g. [Shake]text[/Shake], with optional parameters after the name - [color=red], [shake level=5], [wave amp=50 freq=5] - colored like attributes inside the tag. Reserved bracket commands (wait, audio, signal...) are excluded via the lookahead so they keep using #options as before, and like the other rules it only matches when the closer exists on the same line, so Dialogic's own closer-less text effects ([pause=1.5], [speed=2]...) are left alone.",
-          "begin": "\\[(?!(?:wait|wait_input|audio|voice|clear|background|style|signal|text_input|end_timeline)(?![A-Za-z0-9_]))([A-Za-z_][A-Za-z0-9_]*)(?:(?=[=\\s])([^\\]\\r\\n]*))?\\](?=[^\\n]*\\[/\\1\\])",
+          "begin": "\\[(?!(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)(?![A-Za-z0-9_]))([A-Za-z_][A-Za-z0-9_]*)(?:(?=[=\\s])([^\\]\\r\\n]*))?\\](?=[^\\n]*\\[/\\1\\])",
           "beginCaptures": {
             "2": {
               "patterns": [
@@ -180,11 +180,11 @@
         {
           "comment": "Speaker name is a bare identifier, or a double/single-quoted string so it can contain spaces/symbols (e.g. \"John Smith\": ...). The reserved-keyword exclusion only needs to guard the bare form - a quoted string can never collide with a flow keyword.",
           "name": "entity.name.character.dtl",
-          "match": "^\\s*(?:\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|(?!(?:if|else|elif|set|label|jump)\\s*:)[\\p{L}_][\\p{L}0-9_]*)(?=\\s*(?:\\([\\p{L}_][\\p{L}0-9_]*\\)\\s*)?:)"
+          "match": "^\\s*(?:\"[^\"\\r\\n]+\"|(?!(?:if|else|elif|set|label|jump)\\s*:)[^\\s(:\"\\[\\]{}#\\\\]+)(?=\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)"
         },
         {
           "comment": "Optional mood/emotion tag between the speaker name and the colon, e.g. 'John (angry): blabla'. Same variable.other.emotion.dtl scope as join/update's mood tag and extra_data=\"set ...\". Lookbehind mirrors the speaker-name alternation above so a quoted speaker's mood tag is recognized too.",
-          "match": "(?<=^\\s*(?:\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|[\\p{L}_][\\p{L}0-9_]*)\\s*)(\\()([\\p{L}_][\\p{L}0-9_]*)(\\))(?=\\s*:)",
+          "match": "(?<=^\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*)(\\()([^()\\r\\n]+)(\\))(?=\\s*:)",
           "captures": {
             "1": { "name": "punctuation.definition.emotion.begin.dtl" },
             "2": { "name": "variable.other.emotion.dtl" },
@@ -218,7 +218,7 @@
       "patterns": [
         {
           "name": "string.unquoted.dialogue.dtl",
-          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|audio|voice|clear|background|style|signal|text_input|end_timeline)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|[\\p{L}_][\\p{L}0-9_]*)\\s*:)",
+          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)",
           "end": "(?=#id:|$)",
           "patterns": [
             { "include": "#text_effects" },
@@ -246,9 +246,9 @@
           "beginCaptures": {
             "2": { "name": "punctuation.definition.list.begin.dtl" }
           },
-          "end": "(?=\\||#|\\r?$)",
+          "end": "(?=\\||#id:|\\r?$)",
           "patterns": [
-            { "name": "markup.list.choice.dtl", "match": "\\S(?:[^|#\\[\\]\\r\\n]|\\[(?![^\\]\\r\\n]*\\])[^|#\\r\\n])*?(?=\\||#|\\[|\\r?$)"},
+            { "name": "markup.list.choice.dtl", "match": "\\S(?:[^|#\\[\\]\\r\\n]|#(?!id:)|\\[(?![^\\]\\r\\n]*\\])[^|#\\r\\n])*?(?=\\||#id:|\\[|\\r?$)"},
             { "name": "punctuation.separator.choice.dtl", "match": "\\|"},
             { "include": "#translationid" },
             { "include": "#text_effects" },
@@ -312,7 +312,7 @@
       "comment": "Dialogic's own text effects inside text (not Godot BBCode): [pause=0.5], [speed=2], [lspeed=0.05], [signal=arg], [portrait=happy], [mood=angry], [extra_data=set Head/Happy], [aa], [ns], [nrs], [input], [n], [n+]. They have no closer. Conditional text [if {x} a/b] is left to #options, which already colors its 'if'.",
       "patterns": [
         {
-          "match": "(\\[)(pause|speed|lspeed|signal|portrait|mood|extra_data|aa|ns|nrs|input|n\\+?)(?:(=)([^\\]\\r\\n]*))?(\\])",
+          "match": "(\\[)(pause|speed|lspeed|signal|portrait|mood|extra_data|aa|ns|input|n\\+?)(?:(=)([^\\]\\r\\n]*))?(\\])",
           "captures": {
             "1": { "name": "punctuation.definition.tag.begin.dtl" },
             "2": { "name": "keyword.other.text-effect.dtl" },
@@ -400,11 +400,11 @@
     },
 
     "audio": {
-      "comment": "[voice or audio] flag type.",
+      "comment": "[voice ...] and the old audio shortcodes [music ...] / [sound ...] (Modules/Audio/event_audio.gd:122-196). There is no [audio ...] shortcode: audio is a line event.",
       "patterns": [
         {
           "name": "meta.options.dtl",
-          "begin": "(\\[)(audio|voice)\\b",
+          "begin": "(\\[)(voice|music|sound)\\b",
           "beginCaptures": { "1": { "name": "punctuation.definition.tag.begin.dtl" }, "2": { "name": "support.type.audio-kind.dtl" } },
           "end": "\\]",
           "endCaptures": { "0": { "name": "punctuation.definition.tag.end.dtl" } },

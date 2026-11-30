@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Dialogic Glossary",
+  "scopeName": "source.dtl-glossary",
+  "comment": "A Dialogic glossary (.tres DialogicGlossary resource, one of project.godot's dialogic/glossary/glossary_files). DTL Reader gives those files this language. The resource's sections and properties are coloured with the DTL grammar's scope names, and its entries dictionary reuses the .dch grammar, so the DTL themes colour glossaries, characters and timelines the same way.",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#sections" },
+    { "include": "#properties" },
+    { "include": "source.dch" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.semicolon.dtl", "match": "^\\s*;.*$" }
+      ]
+    },
+    "sections": {
+      "comment": "[gd_resource type=\"Resource\" ...], [ext_resource ...], [resource]: the section name, then its key=value attributes.",
+      "patterns": [
+        {
+          "begin": "^(\\[)([A-Za-z_]+)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.dtl" },
+            "2": { "name": "keyword.control.command.dtl" }
+          },
+          "end": "(\\])\\s*$",
+          "endCaptures": { "1": { "name": "punctuation.definition.tag.end.dtl" } },
+          "patterns": [
+            { "name": "entity.other.attribute-name.dtl", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?==)" },
+            { "name": "keyword.operator.dtl", "match": "=" },
+            { "include": "source.dch" }
+          ]
+        }
+      ]
+    },
+    "properties": {
+      "comment": "A resource property at the start of a line: entries = {, enabled = true, _translation_id = \"g1\".",
+      "patterns": [
+        {
+          "match": "^([A-Za-z_][A-Za-z0-9_/]*)\\s*(=)",
+          "captures": {
+            "1": { "name": "variable.other.member.dtl" },
+            "2": { "name": "keyword.operator.dtl" }
+          }
+        }
+      ]
+    }
+  }
+}

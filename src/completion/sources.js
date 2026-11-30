@@ -24,7 +24,7 @@ const syntax = require('../timeline/syntax');
  */
 function collectIsolatedDocumentData(document, skipLine) {
   const data = { characters: new Set(), moods: new Map(), variables: new Map(), audio: new Set(), paths: new Set() };
-  const commandPattern = new RegExp(`^\\s*(?:join|update|leave)\\s+(${syntax.CHARACTER_NAME_SOURCE})(?:\\s*\\(([\\p{L}_][\\p{L}0-9_]*)\\))?`, 'u');
+  const commandPattern = new RegExp(`^\\s*(?:join|update|leave)\\s+(${syntax.CHARACTER_NAME_SOURCE})(?:\\s*\\((${syntax.PORTRAIT_NAME_SOURCE})\\))?`, 'u');
   const addMood = (name, mood) => {
     if (!mood) { return; }
     if (!data.moods.has(name)) { data.moods.set(name, new Set()); }

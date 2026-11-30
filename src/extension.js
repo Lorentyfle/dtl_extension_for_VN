@@ -106,6 +106,8 @@ function activate(context) {
   const idsWatcher = vscode.workspace.createFileSystemWatcher('**/*.json');
   const onIdsChanged = uri => {
     if (customEvents.isIdsFile(uri)) { customEvents.refreshIds().then(problems.refreshAllDiagnostics); }
+    // 2.4.0: an addon's syntax description changed: re-read the custom events (and the descriptions).
+    if (/[\\/]addons[\\/][^\\/]+[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.refreshProjectGodotData(); }
   };
   idsWatcher.onDidChange(onIdsChanged);
   idsWatcher.onDidCreate(onIdsChanged);
@@ -123,6 +125,15 @@ function activate(context) {
       if (event.affectsConfiguration('dtlReader.customEvents')) {
         customEvents.resetCustomEventDecoration();
         vscode.window.visibleTextEditors.forEach(customEvents.updateCustomEventDecorations);
+      }
+      if (event.affectsConfiguration('dtlReader.glossary.ownLanguage')) {
+        vscode.workspace.textDocuments.forEach(glossaryFeature.applyGlossaryLanguage); // turned off: reopen the file to get its other language back
+      }
+      if (event.affectsConfiguration('dtlReader.roles')) {
+        const addonSyntaxRoles = require('./features/addon-syntax');
+        addonSyntaxRoles.resetRoleDecorations();
+        vscode.window.visibleTextEditors.forEach(addonSyntaxRoles.updateRoleDecorations);
+        semanticTokens.semanticTokensChanged.fire(); // a role with a colour leaves (or joins) the tokens
       }
       if (event.affectsConfiguration('dtlReader')) {
         problems.refreshAllDiagnostics();
@@ -166,13 +177,22 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('dch', { provideCompletionItems: dch.provideDchCompletions }, '"', ':', ' ', '/', '&'),
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
-    vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations })
+    vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
+    // 2.4.0: a glossary .tres (for sure one: listed in project.godot AND a DialogicGlossary)
+    // gets the Dialogic Glossary language, hover docs and suggestions.
+    vscode.workspace.onDidOpenTextDocument(glossaryFeature.applyGlossaryLanguage),
+    vscode.languages.registerHoverProvider({ pattern: '**/*.tres' }, { provideHover: glossaryFeature.provideGlossaryFileHover }),
+    vscode.languages.registerCompletionItemProvider({ pattern: '**/*.tres' }, { provideCompletionItems: glossaryFeature.provideGlossaryFileCompletions }, '"'),
+    // 2.4.0: a glossary .tres is coloured (its structure; entry names in their glossary colour by decoration).
+    vscode.languages.registerDocumentSemanticTokensProvider({ pattern: '**/*.tres' }, { provideDocumentSemanticTokens: glossaryFeature.provideGlossaryFileTokens }, glossaryFeature.GLOSSARY_FILE_LEGEND),
+    // 2.4.0: a glossary entry's "color": Color(...) in its .tres (whatever language the Godot extension gives .tres files).
+    vscode.languages.registerColorProvider({ pattern: '**/*.tres' }, { provideDocumentColors: colors.provideGlossaryFileColors, provideColorPresentations: colors.provideDchColorPresentations })
   );
   context.subscriptions.push(
     vscode.languages.registerDocumentSymbolProvider('dtl', { provideDocumentSymbols: outline.provideTimelineOutline }, { label: 'DTL' })
   );
   context.subscriptions.push(
-    vscode.languages.registerDocumentSemanticTokensProvider('dtl', { provideDocumentSemanticTokens: semanticTokens.provideAutoloadSemanticTokens }, semanticTokens.SEMANTIC_TOKENS_LEGEND)
+    vscode.languages.registerDocumentSemanticTokensProvider('dtl', { provideDocumentSemanticTokens: semanticTokens.provideAutoloadSemanticTokens, onDidChangeSemanticTokens: semanticTokens.semanticTokensChanged.event }, semanticTokens.SEMANTIC_TOKENS_LEGEND)
   );
   // ===========================================================================
   // GO TO DEFINITION, QUICK FIXES AND WORKSPACE SYMBOLS
@@ -183,6 +203,10 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider('dch', { provideDefinition: definition.provideDchDefinition }),
     vscode.languages.registerCodeActionsProvider('dtl', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: quickFixes.provideDiagnosticCodeActions }, quickFixMetadata),
+    vscode.languages.registerCodeActionsProvider({ pattern: '**/*.tres' }, { provideCodeActions: glossaryFeature.provideGlossaryFixes }, quickFixMetadata),
+    vscode.commands.registerCommand('dtlReader.saveFiles', async (...uris) => {
+      for (const uri of uris) { await (await vscode.workspace.openTextDocument(uri)).save(); }
+    }),
     vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: workspaceSymbols.provideWorkspaceSymbols }),
     vscode.commands.registerCommand('dtlReader.saveAndRefresh', addToProject.saveAndRefreshCommand),
     vscode.commands.registerCommand('dtlReader.addCharacter', addToProject.addCharacterCommand),
@@ -220,6 +244,12 @@ function activate(context) {
   );
   context.subscriptions.push(vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: completion.provideTimelineCompletions },
     ' ', '[', '=', '(', '/', '"', "'", '{', '.'));
+  // 2.4.0: the project's line events (an addon's ## @dtl_line / dtl_syntax.json).
+  const addonSyntax = require('./features/addon-syntax');
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: addonSyntax.provideLineEventCompletions }, ' ', '[', '=', '"'),
+    vscode.languages.registerHoverProvider('dtl', { provideHover: addonSyntax.provideLineEventHover })
+  );
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
   return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths } };

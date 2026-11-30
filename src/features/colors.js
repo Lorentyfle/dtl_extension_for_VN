@@ -34,6 +34,19 @@ function provideDchColors(document) {
 }
 
 /**
+ * Color swatches (and the picker) for a glossary `.tres` listed in
+ * project.godot (an entry's `"color": Color(...)`); other .tres files are
+ * left to the Godot extension.
+ *
+ * @param {vscode.TextDocument} document
+ * @returns {vscode.ColorInformation[]}
+ */
+function provideGlossaryFileColors(document) {
+  // Only a file that is for sure a glossary (listed in project.godot AND a DialogicGlossary resource).
+  return require('./glossary').isGlossaryFile(document) ? provideDchColors(document) : [];
+}
+
+/**
  * @param {vscode.Color} color
  * @returns {vscode.ColorPresentation[]}
  */
@@ -82,6 +95,7 @@ function provideTimelineColorPresentations(color) {
 Object.assign(module.exports, {
   provideDchColors,
   provideDchColorPresentations,
+  provideGlossaryFileColors,
   provideTimelineColors,
   provideTimelineColorPresentations,
 });

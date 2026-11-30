@@ -283,7 +283,8 @@ function createAttributeCompletion(name, doc) {
   const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Property);
   item.detail = 'DTL bracket parameter';
   item.documentation = new vscode.MarkdownString(doc);
-  item.insertText = new vscode.SnippetString(`${name}=$0`);
+  // Dialogic only reads quoted values (Resources/event.gd:449): name="...".
+  item.insertText = new vscode.SnippetString(`${name}="$0"`);
   item.command = {
     command: 'editor.action.triggerSuggest',
     title: 'Show DTL value suggestions'

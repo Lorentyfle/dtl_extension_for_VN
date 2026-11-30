@@ -124,6 +124,39 @@ func get_shortcode_parameters() -> Dictionary:
 	}
 ```
 
+### Line events and roles: an addon describes its own syntax
+
+A custom event doesn't have to be a `[shortcode]`. An event that reads its own line, like `id_audio music cognito [fade="2"]`, describes that line in its script's documentation, and DTL Reader colours, suggests, documents and checks it like a built-in event:
+
+```gdscript
+## Plays an OST by its id.
+## @dtl_line id_audio {channel} {id} [options]
+## @dtl_role channel kind
+## @dtl_role id id
+```
+
+- **The parts** (`{channel}`, `{id}`, `{name?}` when optional) are named after keys of `get_shortcode_parameters()` when it has them, so their `##` docs, defaults and suggested values are reused. The other parameters are the `[options]`.
+- **Roles** colour a part like the same thing in Dialogic's own events, in your theme: `command`, `kind` (like `audio`'s channel), `id`, `character`, `portrait`, `path`, `label`, `variable`, `string`, `number`, `bool`, `option`, `tag`.
+- **Suggestions follow the role:** an `id` part gets the ids file's `"<keyword>.<part>"` ids (`id_audio.id`), a `character` the project's characters, a `label` the timeline's labels, a `variable` the variables, a `kind` the audio channels. `## @dtl_values part ids:key` or `## @dtl_values part dialogic.audio_channels` sets another source.
+- **Checks:** an unknown id (`unknownId`), an unknown character, a missing part (`lineEventSyntax`). A line event is never taken for dialogue.
+
+Any addon (not only the extensions folder) can also ship a `dtl_syntax.json` in its folder (`res://addons/<addon>/dtl_syntax.json`). It wins over the script's tags, and it can give roles to an existing shortcode's parameters and add roles of its own, with a colour:
+
+```json
+{
+  "events": {
+    "id_audio": { "line": "id_audio {channel} {id} [options]",
+                  "roles": { "channel": "kind", "id": "id" },
+                  "values": { "id": { "ids": "id_audio.id", "extra": ["-"] } },
+                  "docs": { "id": "The OST's id." } },
+    "clothes": { "roles": { "character": "character" } }
+  },
+  "roles": { "machine": { "color": "#B48EFF", "like": "tag" } }
+}
+```
+
+A role of its own is coloured with its `color` (the `dtlReader.roles` setting overrides it), or like the built-in role it is `like`. A description can't take over one of Dialogic's own line keywords (`audio`, `set`...).
+
 ## Text effects
 
 Dialogic's own commands inside text - what happens when the reveal reaches them - are suggested after `[` and documented on hover:
@@ -133,7 +166,7 @@ Dialogic's own commands inside text - what happens when the reveal reaches them 
 | `[pause=x]` `[speed=x]` `[lspeed=x]` | pause, change the reveal speed or the letter speed |
 | `[portrait=name]` `[mood=name]` `[extra_data=value]` | change the speaker's portrait, typing sound mood or portrait data mid-sentence - the values are suggested from the speaker |
 | `[signal=arg]` | emit `Dialogic.text_signal` at that exact moment |
-| `[aa]` `[ns]` `[nrs]` `[input]` | auto-advance, no skipping, no reveal skipping, wait for input |
+| `[aa]` `[ns]` `[input]` | auto-advance, no skipping, wait for input |
 | `[n]` `[n+]` | start a new text box (or continue in it) |
 | `[if {condition} yes/no]` | conditional text |
 | `<Hey!/Hello!/Hi!>` | random selection |
@@ -167,6 +200,19 @@ The words of your Dialogic glossaries (listed in Dialogic's Glossary settings) a
 
 ![A glossary word colored in the text, its entry shown on hover, and Ctrl+Click opening it in the glossary file](https://raw.githubusercontent.com/Lorentyfle/dtl_extension_for_VN/main/assets/glossary.gif)
 
+### Glossary files
+
+The glossary files `project.godot` lists (`dialogic/glossary/glossary_files`) open as **Dialogic Glossary**, but only when the file really is a DialogicGlossary resource (`script_class="DialogicGlossary"`, or Dialogic's `glossary_resource.gd` as its script). Any other `.tres` is left to the Godot extension.
+
+- **Colours:** the DTL palette, like `.dch` files.
+  - Each entry's name, and the alternatives pointing to it, is shown in the entry's own colour, like in a timeline.
+  - `"color": Color(...)` gets a colour swatch and the colour picker.
+- **Hover:** what each field means (`name`, `alternatives`, `title`, `text`, `extra`, `color`, `case_sensitive`, `enabled`, `_translation_id`, `regex_options`) and each resource property (`entries`, `enabled`, `_translation_id`, `_translation_keys`). Hovering an entry's name shows it as the game would: its title in its colour, its text and its other words.
+- **Suggestions:** inside an entry, the fields it doesn't have yet.
+- **Translation id:** with translations on, an entry without a translation id gets a warning and a quick fix (see [Error checking](#error-checking)).
+
+To keep the language another extension gives `.tres` files instead, turn off `dtlReader.glossary.ownLanguage`, then reopen the file. Its colour swatches, entry colours, hover and the translation check stay.
+
 ## Navigation and outline
 
 - **Ctrl+Click** (or F12) to open what a name refers to:
@@ -197,14 +243,27 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | `jump` to a label or timeline that doesn't exist (Dialogic would skip it) | error |
 | `jump` ending with a `#id:` (Dialogic would search for a label including it) | error |
 | `join`/`update`/`leave` with an unknown character | error |
-| `Name: text` whose speaker isn't a character (Dialogic shows the whole line as narration) | warning |
+| `Name: text` whose speaker isn't a character (in the game, Dialogic makes a temporary character of that name, with no portrait or colour) | warning |
 | A `(mood)` the character doesn't have | error |
 | A `{variable}` that is neither a Dialogic variable nor an autoload member | error |
 | A BBCode tag without its closing tag | warning |
 | A line not translated yet (in translation mode) | hint |
 | `.dch`: a default portrait or a portrait scene that doesn't exist | error |
-| Events that never run: after a top-level `[end_timeline]`, `jump` or `return`, until the next label a jump leads to (shown faded) | hint |
+| Events that never run: after an `[end_timeline]`, `jump` or `return`, until the next label a jump leads to - or, inside a block, until the block ends (shown faded) | hint |
 | A label nothing leads to: no `jump` to it in any timeline, no script naming it (`Dialogic.start("chapter1", "intro")`), and the timeline stops right before it | warning |
+| **Text Dialogic reads as an event**, because of how the line starts (Dialogic only looks at the start, case-sensitive, with no word boundary): `settle down.` is a `set`, `done.` a `do`, `elsewhere` an `else`, `dorian: hi` a `do`, a lone `- Hello, she said.` a choice, `#1 fan` a comment that is never shown | error |
+| A `#` in the middle of a command line (only a line *starting* with `#` is a comment: the rest is part of the event and breaks it) | error |
+| A shortcode value without quotes, `time=1.5` (Dialogic only reads `time="1.5"` and silently ignores it) | error |
+| An `if` / `elif` / `else` with nothing under it (an empty choice option is fine) | warning |
+| An `elif` / `else` that isn't part of an if chain: a text or comment line before it ends the chain, so an `else` runs every time and an `elif` acts as a plain `if` - or it comes after an `else` and never runs | error |
+| A line indented under a line that opens no block, or by two levels | warning |
+| An indent unlike the timeline's first one (tabs and spaces mixed: Dialogic counts levels by length) | warning |
+| The same label twice in a timeline (jumps reach the first only) | error |
+| The same `#id:` on two lines (both get the same translation) | error |
+| A bracket event Dialogic doesn't see as finished: no closing `]`, or `] #id:…` in a Dialogic that isn't patched for it (read from the project's `addons/dialogic/Resources/event.gd`) - the lines after it are glued into it | error |
+| `[name key="..."]` that is no event of the project (shown as text) / a parameter a bracket event doesn't have (ignored) | warning |
+| A line event missing a part (`id_audio music`) | error |
+| With translations on, a glossary entry (or glossary) without a translation id: Dialogic never translates it | warning |
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
 
@@ -221,6 +280,10 @@ Nothing is reported about characters, variables or timelines when your project d
 | A `(mood)` the character doesn't have | **Add the portrait** to the character's `.dch` file, then opens it on the new portrait's image path |
 | A `jump` with a `#id:` | **Remove the translation id** |
 | An unclosed BBCode tag | **Close [tag]** at the end of the line's text (before the `#id:` and a choice's condition) |
+| Text read as an event | **Capitalize the first letter**, **Quote the speaker name** (`"dorian": hi`), or for a dialogue dash **Use "–"** / **"—"** |
+| A `#` in the middle of a command | **Move the comment to its own line above** (into the block, for an `elif`, so the if / elif chain stays whole) |
+| A shortcode value without quotes | **Add the quotes** |
+| A glossary entry without a translation id | **Give it a translation id**, the way Dialogic does (project.godot's `dialogic/translation/id_counter` + 1, in hex) - close Godot first; Dialogic's Update translations then adds its CSV rows |
 
 For a new character, the folders most likely to fit come first, each saying why:
 
@@ -294,6 +357,8 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.completion.dialogueWords` | on | Suggest words already used while writing dialogue |
 | `dtlReader.completion.bbcode` | `common` | BBCode tags to suggest after `[`: `common`, `all` or `off` |
 | `dtlReader.diagnostics.*` | see [Error checking](#error-checking) | Severity of each check, or `off` |
+| `dtlReader.glossary.ownLanguage` | on | Open the project's glossary files as **Dialogic Glossary** (DTL colours, docs, suggestions) |
+| `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"machine": "#FF8800"}`) |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |

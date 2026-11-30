@@ -58,6 +58,9 @@ const DCH_CUSTOM_INFO_KEYS = {
   'style': { type: 'String', value: '""', doc: 'Name of the Dialogic style (Layout) used while this character speaks. Empty keeps the current style.' },
   'sound_mood_default': { type: 'String', value: '""', doc: 'Typing sound mood used by default - one of the `sound_moods` names. A portrait can use another one with its own `sound_mood`.' },
   'sound_moods': { type: 'Dictionary', value: '{}', doc: 'Typing sound moods of this character, by name: which sounds play while its text is typed, and how.' },
+  // Editor/CharacterEditor/character_prefix_suffix.gd:19-22, used in Modules/Text/event_text.gd:139-147.
+  'prefix': { type: 'String', value: '""', doc: 'Added before everything this character says (e.g. an opening quote `“` or `«`). On a line split with `[n]`, only before its first part (and before each part not continued with `[n+]`). Comes after the project\'s `dialogic/text/dialog_text_prefix`. Empty by default. Set in the character editor (Prefix / Suffix).' },
+  'suffix': { type: 'String', value: '""', doc: 'Added after everything this character says (e.g. a closing quote `”` or `»`). On a line split with `[n]`, only after its last part (and after each part the next one doesn\'t continue with `[n+]`). Empty by default. Set in the character editor (Prefix / Suffix).' },
 };
 
 /**

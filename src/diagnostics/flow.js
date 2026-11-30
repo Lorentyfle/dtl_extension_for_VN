@@ -67,14 +67,25 @@ function findUnreachableDiagnostics(document) {
     if (deadStart === -1) { return; }
     const diagnostic = problems.pushDiagnostic(diagnostics, 'unreachableCode',
       new vscode.Range(deadStart, 0, deadEnd, document.lineAt(deadEnd).text.length),
-      `This never runs: the timeline stops at the "${endedBy}" above, and no label leads here.`);
+      deadIndent > 0
+        ? `This never runs: its block stops at the "${endedBy}" above, and no label leads here.`
+        : `This never runs: the timeline stops at the "${endedBy}" above, and no label leads here.`);
     if (diagnostic) { diagnostic.tags = [vscode.DiagnosticTag.Unnecessary]; }
     deadStart = -1;
   };
+  // 2.4.0: a stop inside a block (an indented jump / [end_timeline] / return)
+  // ends that block only: its dead lines run until the indent goes back
+  // below the stop's.
+  let deadIndent = 0;
   for (let line = 0; line < document.lineCount; line++) {
     const text = document.lineAt(line).text;
     const trimmed = text.trim();
     if (trimmed === '' || trimmed.startsWith('#')) { continue; }
+    const indent = text.length - text.trimStart().length;
+    if (!reachable && indent < deadIndent) {
+      closeDeadRegion();
+      reachable = true;
+    }
     const label = syntax.parseLabelLine(text);
     if (label && !reachable) {
       if (isJumpedTo(label.name)) {
@@ -91,9 +102,11 @@ function findUnreachableDiagnostics(document) {
       deadEnd = line;
       continue;
     }
-    const stop = /^(\[end_timeline\]|jump\b|return\b)/.exec(text);
+    // `return` only as the whole line (event_return.gd:50): "return to sender" is text.
+    const stop = /^(\[end_timeline\]|jump\b|return(?=\s*$))/.exec(text.trimStart());
     if (stop) {
       reachable = false;
+      deadIndent = indent;
       endedBy = stop[1] === 'jump' ? trimmed.split('#id:')[0].trim() : stop[1];
     }
   }

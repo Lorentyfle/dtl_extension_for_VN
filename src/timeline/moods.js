@@ -21,14 +21,14 @@ const sources = require('../completion/sources');
  * @returns {{character: string, typedMood: string} | null}
  */
 function detectMoodContext(beforeCursor) {
-  const dialogueMatch = beforeCursor.match(new RegExp(`^\\s*(${syntax.CHARACTER_NAME_SOURCE})\\s*\\(([\\p{L}_][\\p{L}0-9_]*)?$`, 'u'));
+  const dialogueMatch = beforeCursor.match(new RegExp(`^\\s*(${syntax.CHARACTER_NAME_SOURCE})\\s*\\(([^()\\r\\n]*)?$`, 'u'));
   if (dialogueMatch) {
     const character = syntax.stripCharacterNameQuotes(dialogueMatch[1]);
     if (!syntax.RESERVED_LINE_KEYWORDS.has(character)) {
       return { character, typedMood: dialogueMatch[2] || '' };
     }
   }
-  const commandMatch = beforeCursor.match(new RegExp(`^\\s*(?:join|update)\\s+(${syntax.CHARACTER_NAME_SOURCE})\\s*\\(([\\p{L}_][\\p{L}0-9_]*)?$`, 'u'));
+  const commandMatch = beforeCursor.match(new RegExp(`^\\s*(?:join|update)\\s+(${syntax.CHARACTER_NAME_SOURCE})\\s*\\(([^()\\r\\n]*)?$`, 'u'));
   if (commandMatch) {
     return { character: syntax.stripCharacterNameQuotes(commandMatch[1]), typedMood: commandMatch[2] || '' };
   }
@@ -99,7 +99,7 @@ function findLayeredMoodForLine(lineText) {
   const moods = state.cachedCharacterMoods.get(character);
   if (!moods) { return null; }
 
-  const moodTagMatch = lineText.match(new RegExp(`^\\s*(?:join|update)\\s+${syntax.CHARACTER_NAME_SOURCE}\\s*\\(([\\p{L}_][\\p{L}0-9_]*)\\)`, 'u'));
+  const moodTagMatch = lineText.match(new RegExp(`^\\s*(?:join|update)\\s+${syntax.CHARACTER_NAME_SOURCE}\\s*\\((${syntax.PORTRAIT_NAME_SOURCE})\\)`, 'u'));
   if (moodTagMatch && moods.get(moodTagMatch[1])) {
     return { character, mood: moodTagMatch[1] };
   }
@@ -121,7 +121,7 @@ function findLayeredMoodForLine(lineText) {
  * @returns {{characterName: string, mood: string, range: {start: number, end: number}} | null}
  */
 function findMoodTagAtPosition(line, character) {
-  const tagMatch = line.match(new RegExp(`^(\\s*(?:(?:join|update)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*\\()([\\p{L}_][\\p{L}0-9_]*)\\)`, 'u'));
+  const tagMatch = line.match(new RegExp(`^(\\s*(?:(?:join|update)\\s+)?(${syntax.CHARACTER_NAME_SOURCE})\\s*\\()(${syntax.PORTRAIT_NAME_SOURCE})\\)`, 'u'));
   if (!tagMatch) { return null; }
   const characterName = syntax.stripCharacterNameQuotes(tagMatch[2]);
   if (syntax.RESERVED_LINE_KEYWORDS.has(characterName)) { return null; }

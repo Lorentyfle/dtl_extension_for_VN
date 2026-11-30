@@ -8,6 +8,8 @@ const dch = require('../dch/features');
 const timelineChecks = require('./timeline');
 const flow = require('./flow');
 const usage = require('./usage');
+const lineChecks = require('./lines');
+const structure = require('./structure');
 const csvTranslations = require('../translation/translations');
 
 // =============================================================================
@@ -37,6 +39,20 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unusedCharacter: 'hint',
   unusedPortrait: 'hint',
   unknownId: 'warning',
+  glossaryMissingTranslationId: 'warning',
+  unknownParameter: 'warning',
+  unknownShortcode: 'warning',
+  shortcodeSwallowsLines: 'error',
+  duplicateTranslationId: 'error',
+  duplicateLabel: 'error',
+  mixedIndent: 'warning',
+  indentJump: 'warning',
+  orphanBranch: 'error',
+  emptyBlock: 'warning',
+  lineEventSyntax: 'error',
+  unquotedValue: 'error',
+  inlineComment: 'error',
+  textReadAsEvent: 'error',
 };
 
 /** @type {Record<string, vscode.DiagnosticSeverity>} */
@@ -132,7 +148,12 @@ function updateDiagnostics(document) {
     ...timelineChecks.findUnknownVariableDiagnostics(document),
     ...csvTranslations.findMissingTranslationDiagnostics(document),
     ...flow.findUnreachableDiagnostics(document),
-    ...require('../features/custom-events').findUnknownIdDiagnostics(document)
+    ...lineChecks.findTextReadAsEventDiagnostics(document),
+    ...lineChecks.findInlineCommentDiagnostics(document),
+    ...lineChecks.findUnquotedValueDiagnostics(document),
+    ...structure.findStructureDiagnostics(document),
+    ...require('../features/custom-events').findUnknownIdDiagnostics(document),
+    ...require('../features/addon-syntax').findLineEventDiagnostics(document),
   ];
 
   state.diagnosticCollection.set(document.uri, diagnostics);
