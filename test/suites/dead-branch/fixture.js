@@ -17,6 +17,14 @@ const VARIABLES = [
   '"silenced": 0,',
   '"modded": 0,',
   '},',
+  '"score": 0,',
+  '"fx": {',
+  '"a": 0,',
+  '"b": 0,',
+  '"c": "",',
+  '"d": 0,',
+  '"e": 0,',
+  '},',
   '"db_ext": {',
   '"x": 0,',
   '},',
@@ -66,6 +74,26 @@ const LINES = [
   '- Go | [if {db.never} == 1]',                 // 40 DEAD choice
   '\tTestCharacter: r',                          // 41
   '- Stay',                                      // 42
+  // The M7 review's false "dead" cases: none of these may be flagged.
+  'if not {fx.a} == 1:',                         // 43 not / ! with a comparison: not judged
+  '\tTestCharacter: s',                          // 44
+  'if {fx.a} == 0:',                             // 45
+  '\tTestCharacter: t',                          // 46
+  '# a comment line ends the chain in Dialogic', // 47
+  'else:',                                       // 48 stands alone: runs
+  '\tTestCharacter: u',                          // 49
+  'if {score} == 3:',                            // 50 a script writes the top-level score
+  '\tTestCharacter: v',                          // 51
+  'if {fx.b} == 5:',                             // 52 a script writes it with VAR.fx.set("b", 5)
+  '\tTestCharacter: w',                          // 53
+  'set {fx.c} = "{db.asked}"',                   // 54 braces in a text: computed
+  'if {fx.c} == "Bob":',                         // 55
+  '\tTestCharacter: x',                          // 56
+  'set{fx.d}=1',                                 // 57 a set without spaces
+  'if {fx.d} == 1:',                             // 58
+  '\tTestCharacter: y',                          // 59
+  'if {fx.e} < 1e3:',                            // 60 a number written another way: not judged
+  '\tTestCharacter: z',                          // 61
 ];
 
 exports.prepare = root => {
@@ -76,6 +104,7 @@ exports.prepare = root => {
   project = project.replace('variables={', ['variables={', ...VARIABLES].join(eol));
   fs.writeFileSync(at('project.godot'), project);
   fs.writeFileSync(at('scripts', 'db_writer.gd'), 'extends Node\n\nfunc _ready() -> void:\n\tDialogic.VAR.db.script = 3\n\tvar seen = Dialogic.VAR.db.read_by_script\n\tprint(seen)\n');
+  fs.writeFileSync(at('scripts', 'fx_writer.gd'), 'extends Node\n\nfunc _ready() -> void:\n\tprint("a #1"); Dialogic.VAR.score = 3\n\tDialogic.VAR.fx.set("b", 5)\n');
   fs.writeFileSync(at('scripts', 'tool.gd'), 'extends Node\n\nfunc poke(name: String) -> void:\n\tDialogic.VAR.set_variable(name, 1)\n');
   fs.mkdirSync(at('addons', 'test_db'), { recursive: true });
   fs.writeFileSync(at('addons', 'test_db', 'dtl_syntax.json'), JSON.stringify({ deadbranch: { ignore_writers: ['res://scripts/tool.gd'], external: ['db_ext'] } }));

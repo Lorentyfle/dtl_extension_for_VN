@@ -62,6 +62,13 @@ function scanDictEntries(dictBody) {
     let end = valueStart;
     while (end < dictBody.length) {
       const ch = dictBody[end];
+      // A text value ("laripo,margaux") holds its own commas and brackets.
+      if (ch === '"') {
+        end++;
+        while (end < dictBody.length && dictBody[end] !== '"') { end += dictBody[end] === '\\' ? 2 : 1; }
+        end++;
+        continue;
+      }
       if (ch === '(' || ch === '[' || ch === '{') { depth++; }
       else if (ch === ')' || ch === ']' || ch === '}') {
         if (depth === 0) { break; } // belongs to the enclosing dict, not this value

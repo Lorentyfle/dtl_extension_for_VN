@@ -158,6 +158,62 @@ Any addon (not only the extensions folder) can also ship a `dtl_syntax.json` in 
 
 A role of its own is coloured with its `color` (the `dtlReader.roles` setting overrides it), or like the built-in role it is `like`. A description can't take over one of Dialogic's own line keywords (`audio`, `set`...).
 
+### Comment tags, blocks and translation tags
+
+Addons often read `##` lines of a timeline (Dialogic itself reads them as comments): `## @hint Talk to Alice first`, `## @machine Who appears` ... `## @end_machine`. A `dtl_syntax.json` can declare them under `"comment_tags"`, and the reader colours, suggests, documents and checks them:
+
+```json
+"comment_tags": {
+  "hint":    { "doc": "A hint on the story map.", "above": ["label", "choice", "if"],
+               "args": [{ "name": "text", "role": "string", "rest": true }] },
+  "machine": { "doc": "A mechanism.", "block": "end_machine", "unclosed": "error",
+               "args": [{ "name": "name", "role": "string", "rest": true }],
+               "show": { "fold": true, "outline": true, "gutter": "#B48EFF", "background": "#7f5af012" } },
+  "output":  { "inside": "machine", "args": [{ "name": "variable", "role": "variable" }] },
+  "writes":  { "args": [{ "name": "variable", "role": "variable" },
+                        { "name": "values", "role": "string", "after": "=", "rest": true }] },
+  "hide":    { "block": "end_hide", "unclosed": "attached", "show": { "fold": true, "faded": true } },
+  "region":  { "block": "end_region", "unclosed": "until_next", "above": ["label"],
+               "args": [{ "name": "id", "role": "id" }, { "name": "title", "role": "string", "rest": true, "optional": true }] }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `args` | The arguments, separated by spaces: `name`, `role` (coloured and checked like that role: a `variable` must exist), `optional`, `rest` (takes the rest of the line), `after` (a word that comes first, like `=`), `doc` |
+| `above` | What the line below its comment block must be: `label`, `if`, `elif`, `else`, `choice`, `event`, `text` or `any`. A blank line ends a comment block. A `##` right after an `if` / `elif` / `else` header (indented) documents that branch |
+| `inside` | It only works inside an open block of that tag |
+| `block` | It opens a block, closed by this end tag. `unclosed` says what a block left open means: `error` (the default), `until_next` (it ends at the next one at its indentation, or the end of the file) or `attached` (it covers the line below: a label's section, an if / choice block) |
+| `show` | `fold`, `outline`, `gutter` (its bar's colour when blocks are nested), `background`, `faded`, `bar: false` |
+
+A block folds, shows in the outline (nested as written), and gets a thin bar in the gutter, one per nesting level, with a tick where it starts and ends. A block alone has the theme's tag colour; nested blocks get one colour per tag, so you can tell them apart. The closing line says what it closes (`◂ @machine Who appears (line 7)`). `dtlReader.commentTags` changes a tag's look, and `dtlReader.blockBars` turns the bars off.
+
+**Translation tags** are `##` lines whose first word is a key, such as a story map's `## TL_CHAPTER3_AFTER_CHASE @hint(LOCKED) free comment` above a label. Declared under `"translation_tags"`, nothing about them is built into the reader:
+
+```json
+"translation_tags": {
+  "story_map": {
+    "word": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$",
+    "above": ["label"],
+    "subtags": { "hint": { "key": "h_{tag}_{id}", "key_without_id": "h_{tag}" } },
+    "keys": [{ "key": "{tag}", "doc": "name", "fill": "display" }, { "key": "d_{tag}", "doc": "description" }],
+    "sheet": { "path": "res://translations/story_timelines.csv", "tres": "res://story_map_config.tres", "property": "timeline_translation_sheet" },
+    "new": "TL_{TIMELINE}_{NAME}", "new_without_display": "TL_{TIMELINE}_{RANDOM}",
+    "exclude_files": ["res://dialogic/timeline/npcs/**"]
+  }
+}
+```
+
+- `word`: a regex; the first word after `##` that matches it is a tag of this kind. Its `@name` / `@name(ID)` sub-tags follow it.
+- `keys` and `subtags`: the keys each tag owns in the sheet (`{tag}`, `{id}`). `"fill": "display"` puts the label's display name in the first language.
+- `sheet`: a CSV (keys, then one column per language), at `path`, or read from a `.tres` property.
+- `new` / `new_without_display`: how the quick fix names a new tag (`{TIMELINE}`, `{NAME}`, `{DISPLAY}`, `{RANDOM}`), made unique with `_2`, `_3`...
+- `files` / `exclude_files`: `res://` globs (`*`, `**`) limiting where a line without a tag is reported.
+
+The hover shows each key and its text in every language. The checks: a tag used twice in the project, a tag not just above its line, a bad sub-tag id, keys missing from the sheet, a line without a tag (a hint). Quick fixes add a tag to one line or to every untagged line of the file, and its keys to the sheet (new rows only).
+
+**`"deadbranch"`**: `{ "external": ["_tmp_var"], "ignore_writers": ["res://tools/flags_panel.gd"] }`. Variables of an `external` folder can hold anything (a debug tool sets them); `ignore_writers` are scripts whose writes `deadBranch` doesn't count (tools, or scripts that build names only inside their own folder).
+
 ## Text effects
 
 Dialogic's own commands inside text - what happens when the reveal reaches them - are suggested after `[` and documented on hover:
@@ -274,6 +330,15 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | With translations on, a glossary entry (or glossary) without a translation id: Dialogic never translates it | warning |
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
+| A `## @tag` no addon declares (only when some addon declares comment tags) | warning |
+| A block tag never closed (when it must be), or an end tag closing nothing | error |
+| A comment tag above the wrong kind of line, or outside its block | warning |
+| A comment tag's arguments: missing, too many, not a number, an unknown variable | error |
+| A translation tag used twice in the project, or with a bad sub-tag id | error |
+| A translation tag not just above the line its kind names | warning |
+| A translation tag's keys missing from its sheet | warning |
+| A line that needs a translation tag (a label, for a story map) has none | hint |
+| **`deadBranch`**: an `if` / `elif` / `else` / choice no value can reach, counted over every write of the whole project (timelines, scripts, scenes, resources, mods, in any order). Anything the reader doesn't fully understand makes a variable "anything possible", never flagged; a script building variable names makes every variable so (list it in `deadbranch.ignore_writers` if it is a tool). Each hit lists its proof, with links. Faded like unreachable code. `## @not_dead` above the line silences it. Run **DTL Reader: Dead branch report** and judge its hits before turning it on | off |
 
 Nothing is reported about characters, variables or timelines when your project doesn't declare them. A `jump {variable}` could lead to any label, so labels aren't reported in a timeline it may jump to.
 
@@ -367,6 +432,8 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.diagnostics.*` | see [Error checking](#error-checking) | Severity of each check, or `off` |
 | `dtlReader.glossary.ownLanguage` | on | Open the project's glossary files as **Dialogic Glossary** (DTL colours, docs, suggestions) |
 | `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"machine": "#FF8800"}`) |
+| `dtlReader.commentTags` | `{}` | A block tag's look, by tag: `{"machine": {"background": "#7f5af018", "gutter": "#B48EFF"}, "hide": {"faded": false, "bar": false}}` |
+| `dtlReader.blockBars` | on | Show the gutter bars beside block tags' blocks |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |
@@ -386,6 +453,7 @@ From the Command Palette (Ctrl+Shift+P):
 | **DTL: Select Translation Language** | Choose (or turn off) the translation mode language |
 | **DTL: Play Timeline in Godot** | Run the current timeline in Godot, with Dialogic's test scene |
 | **DTL: Play Timeline from This Line** | The same, starting at the cursor's line (Ctrl+Shift+F6) |
+| **DTL Reader: Dead branch report** | Every dead branch of the project with its proof, and what makes variables "anything possible" (to judge `deadBranch` before turning it on) |
 
 ## Getting started
 

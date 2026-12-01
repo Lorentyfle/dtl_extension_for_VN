@@ -40,7 +40,8 @@ function literalValue(raw) {
   if (/^-?(?:\d+\.\d*|\.\d+)(?:e-?\d+)?$/i.test(text)) { return { type: 'float', v: Number(text) }; }
   if (text === 'true' || text === 'false') { return { type: 'bool', v: text === 'true' }; }
   const quoted = /^&?"((?:[^"\\]|\\.)*)"$/.exec(text) || /^'((?:[^'\\]|\\.)*)'$/.exec(text);
-  if (quoted) { return { type: 'String', v: quoted[1].replace(/\\(.)/g, '$1') }; }
+  // A text holding {braces}: Dialogic replaces them first, so it isn't a plain value.
+  if (quoted && !quoted[1].includes('{')) { return { type: 'String', v: quoted[1].replace(/\\(.)/g, '$1') }; }
   return undefined;
 }
 
@@ -59,7 +60,7 @@ const showValue = value => (value.type === 'String' ? `"${value.v}"` : String(va
  * builds (then every variable is "anything possible", unless that file is in
  * the addons' "deadbranch.ignore_writers").
  *
- * @type {Map<string, {writes: Set<string>, mentions: Set<string>, dynamic: string | null}>}
+ * @type {Map<string, {writes: Set<string>, aliases: Set<string>, dynamic: string | null}>}
  */
 const fileIndex = new Map();
 /** Timelines not registered in project.godot (mods...): res path -> lines. @type {Map<string, string[]>} */
@@ -69,29 +70,60 @@ let indexReady = false;
 /** Whether the check is on (the index is only built then). */
 const isEnabled = () => vscode.workspace.getConfiguration('dtlReader').get('diagnostics.deadBranch', 'off') !== 'off';
 
-/** Every dotted name of a text, with every suffix ("Dialogic.VAR.a.b" gives "VAR.a.b", "a.b"...). */
-function dottedNames(text) {
+/** Methods of Dialogic's variable storage (a Dictionary): `VAR.db.set("x", v)` names the folder `db`. */
+const STORAGE_METHODS = new Set(['set', 'get', 'erase', 'merge', 'clear', 'has', 'keys', 'values', 'set_variable', 'get_variable', 'set_dialogic_variable', 'Set', 'Get']);
+
+/**
+ * Every name a piece of code may refer to a variable or folder by: each
+ * dotted name with all its suffixes down to its last part ("Dialogic.VAR.a.b"
+ * gives "VAR.a.b", "a.b", "b"), the folder of a name being built ("a.b." + x),
+ * the texts in quotes ("db", "a.b"), and a storage method's receiver
+ * ("VAR.db.set(" gives "db").
+ *
+ * @param {string} code
+ * @returns {Set<string>}
+ */
+function codeNames(code) {
   const out = new Set();
-  for (const match of text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.(?=["'\s+%]|$)|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+/g)) {
-    // "a.b." (a name being built): its folder counts, even a one-word one.
-    const building = match[0].endsWith('.');
-    const parts = match[0].replace(/\.$/, '').split('.');
-    for (let start = 0; start < parts.length - (building ? 0 : 1); start++) { out.add(parts.slice(start).join('.')); }
-  }
+  const addChain = chain => {
+    const parts = chain.split('.').filter(Boolean);
+    if (parts.length > 1 && STORAGE_METHODS.has(parts[parts.length - 1])) { addChain(parts.slice(0, -1).join('.')); }
+    for (let start = 0; start < parts.length; start++) { out.add(parts.slice(start).join('.')); }
+  };
+  for (const match of code.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.?/g)) { addChain(match[0].replace(/\.$/, '')); }
+  for (const match of code.matchAll(/["']([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.?["']/g)) { addChain(match[1]); }
   return out;
+}
+
+/** A line without its comment (a "#" inside quotes isn't one). */
+function stripComment(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === '\\') { i++; } else if (ch === quote) { quote = null; }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' || (ch === '/' && line[i + 1] === '/')) {
+      return line.slice(0, i);
+    }
+  }
+  return line;
 }
 
 /**
  * Read what one non-timeline file writes. A .gd line naming a variable is a
- * write when it assigns, calls a setter, or builds the name ("a.b." + x, [ ]).
- * Scenes, resources and json files: any mention counts (an activity's
- * "variable", a manifest's "writes"...).
+ * write when it assigns it, calls a setter on it, or aliases its folder
+ * (`var f = Dialogic.VAR.db`); a setter or an index whose name isn't a
+ * literal, or a script loading timelines from user://, writes names it builds.
+ * Other files (scenes, resources, json, C#...): any mention counts.
  *
  * @param {string} resPath
  * @param {string} text
  */
 function indexFile(resPath, text) {
   fileIndex.set(resPath, readFileWrites(resPath, text));
+  fileIndexVersion++;
 }
 
 /**
@@ -99,33 +131,42 @@ function indexFile(resPath, text) {
  *
  * @param {string} resPath
  * @param {string} text
- * @returns {{writes: Set<string>, mentions: Set<string>, dynamic: string | null}}
+ * @returns {{writes: Set<string>, aliases: Set<string>, dynamic: string | null}}
  */
 function readFileWrites(resPath, text) {
-  const entry = { writes: new Set(), mentions: new Set(), dynamic: null };
-  if (/\.gd$/i.test(resPath)) {
-    text.split(/\r?\n/).forEach((line, index) => {
-      const code = line.replace(/(^|[^"'])#.*$/, '$1');
-      // A setter whose name isn't one whole literal ("a." + x, a variable):
-      // anything possible, for every variable.
-      for (const call of code.matchAll(/\b(?:set_variable|set_dialogic_variable)\s*\(\s*/g)) {
-        const rest = code.slice(call.index + call[0].length);
-        if (!/^(?:"[^"]*"|'[^']*')\s*[,)]/.test(rest) && !entry.dynamic) { entry.dynamic = `${resPath}:${index + 1}`; }
-      }
-      const names = dottedNames(code);
-      if (names.size === 0) { return; }
-      if (/\b(?:set_variable|set_dialogic_variable)\s*\(|\.set\(|\.erase\(|\.merge\(|\.clear\(\)/.test(code)) {
-        for (const name of names) { entry.writes.add(name); }
-        return;
-      }
-      // An assignment: the names on its left are written, the others only read.
-      const assignment = /(?:\+=|-=|\*=|\/=|%=|(?<![=!<>:])=(?!=))/.exec(code);
-      const written = assignment ? dottedNames(code.slice(0, assignment.index)) : new Set();
-      for (const name of names) { (written.has(name) ? entry.writes : entry.mentions).add(name); }
-    });
-  } else {
-    for (const name of dottedNames(text)) { entry.writes.add(name); }
+  // storage: names on a line touching Dialogic's variable storage (VAR, a setter),
+  // the only place a lone folder name ("laripo") can mean the whole folder.
+  const entry = { writes: new Set(), aliases: new Set(), storage: new Set(), dynamic: null };
+  if (!/\.gd$/i.test(resPath)) {
+    for (const name of codeNames(text)) { entry.writes.add(name); }
+    return entry;
   }
+  // Timelines loaded at runtime from outside the project (mods in user://): any write possible.
+  if (/user:\/\//.test(text) && /\.dtl\b|load_timeline|DialogicTimeline|timeline_from/i.test(text)) { entry.dynamic = `${resPath} (mentions user:// and timelines: it may run timelines from outside the project)`; }
+  text.split(/\r?\n/).forEach((line, index) => {
+    const code = stripComment(line);
+    if (!code.trim()) { return; }
+    const where = `${resPath}:${index + 1}`;
+    // A setter whose name isn't one whole literal ("a." + x, a variable): anything possible, for every variable.
+    for (const call of code.matchAll(/\b(?:set_variable|set_dialogic_variable)\s*\(\s*|\bVAR\b[A-Za-z0-9_.]*\.set\s*\(\s*/g)) {
+      const rest = code.slice(call.index + call[0].length);
+      if (!/^(?:"[^"]*"|'[^']*')\s*[,)]/.test(rest) && !entry.dynamic) { entry.dynamic = where; }
+    }
+    const assignment = /(?:\+=|-=|\*=|\/=|%=|(?<![=!<>:])=(?!=))/.exec(code);
+    // VAR[...] = with a name that isn't a literal: anything possible too.
+    if (assignment && /\bVAR\b[^=]*\[\s*(?!["'])/.test(code.slice(0, assignment.index)) && !entry.dynamic) { entry.dynamic = where; }
+    const names = codeNames(code);
+    if (names.size === 0) { return; }
+    if (/\bVAR\b|\b(?:set_variable|set_dialogic_variable|get_variable)\s*\(/.test(code)) { for (const name of names) { entry.storage.add(name); } }
+    if (/\b(?:set_variable|set_dialogic_variable)\s*\(|\.(?:set|erase|merge|clear|Set)\s*\(/.test(code)) {
+      for (const name of names) { entry.writes.add(name); }
+      return;
+    }
+    if (!assignment) { return; }
+    for (const name of codeNames(code.slice(0, assignment.index))) { entry.writes.add(name); }
+    // The right side: a folder copied into a variable is an alias that can be written through.
+    for (const name of codeNames(code.slice(assignment.index + 1))) { entry.aliases.add(name); }
+  });
   return entry;
 }
 
@@ -155,6 +196,7 @@ let forcedBuilds = 0;
  * @param {number} generation
  */
 async function buildDeadBranchSources(generation) {
+  indexReady = false;
   const newIndex = new Map();
   const newTimelines = new Map();
   const project = require('../project');
@@ -163,7 +205,7 @@ async function buildDeadBranchSources(generation) {
     const lower = resPath.toLowerCase();
     if (lower.startsWith('res://addons/dialogic/')) { continue; } // Dialogic itself (its editor and subsystems)
     const isTimeline = lower.endsWith('.dtl');
-    if (!isTimeline && !/\.(?:gd|tscn|tres|json|cfg)$/.test(lower)) { continue; }
+    if (!isTimeline && !SOURCE_FILES.test(lower)) { continue; }
     if (isTimeline && registered.has(lower)) { continue; }
     try {
       const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8');
@@ -175,8 +217,20 @@ async function buildDeadBranchSources(generation) {
   for (const [key, value] of newIndex) { fileIndex.set(key, value); }
   extraTimelines.clear();
   for (const [key, value] of newTimelines) { extraTimelines.set(key, value); }
+  fileIndexVersion++;
   indexReady = true;
+  // Files saved while it read the project: their newer contents win.
+  const changed = [...changedDuringBuild];
+  changedDuringBuild.clear();
+  for (const [uri, deleted] of changed) { await onSourceChanged(uri, deleted); }
 }
+
+/** The kinds of files whose writes count (besides timelines). */
+const SOURCE_FILES = /\.(?:gd|cs|tscn|tres|scn|json|cfg|ini)$/;
+/** Files saved while a build reads the project. @type {Map<vscode.Uri, boolean>} */
+const changedDuringBuild = new Map();
+/** Bumped whenever the index changes (the file-writes summary is recomputed then). */
+let fileIndexVersion = 0;
 
 /** The refresh in progress (an older one finishing late doesn't overwrite a newer one). */
 let refreshGeneration = 0;
@@ -190,13 +244,16 @@ let reportRunning = false;
  * @param {boolean} deleted
  */
 async function onSourceChanged(uri, deleted) {
-  if (!indexReady || !isEnabled()) { return; }
+  if (/[\\/]\.(?:godot|git)[\\/]/.test(uri.fsPath)) { return; } // Godot's cache, git: never sources
+  if (refreshGeneration > 0 && !indexReady) { changedDuringBuild.set(uri, deleted); return; }
+  if (!indexReady || (!isEnabled() && !reportRunning)) { return; }
   const project = require('../project');
   const resPath = project.toResPath(uri);
   if (!resPath || resPath.toLowerCase().startsWith('res://addons/dialogic/')) { return; }
+  if (!/\.dtl$/i.test(resPath) && !SOURCE_FILES.test(resPath.toLowerCase())) { return; }
   const isTimeline = /\.dtl$/i.test(resPath);
   if (isTimeline && [...state.cachedTimelinePaths.values()].some(path => path.toLowerCase() === resPath.toLowerCase())) { return; }
-  if (deleted) { fileIndex.delete(resPath); extraTimelines.delete(resPath); } else {
+  if (deleted) { fileIndex.delete(resPath); extraTimelines.delete(resPath); fileIndexVersion++; } else {
     try {
       const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
       if (isTimeline) { extraTimelines.set(resPath, text.split(/\r?\n/)); } else { indexFile(resPath, text); }
@@ -213,6 +270,33 @@ function addonSettings() {
     out.ignoreWriters.push(...file.ignoreWriters);
   }
   return out;
+}
+
+/** The file-writes summary, kept until the index or the settings change. */
+let summaryCache = { key: '', value: null };
+
+/**
+ * What the other files write, summarized: variable or folder -> the reason
+ * it can hold anything, and the scripts writing names they build.
+ */
+function fileWritesSummary(settings, globMatches, under, variables) {
+  const key = `${fileIndexVersion}|${JSON.stringify(settings)}|${variables.size}|${[...variables.keys()].length}`;
+  if (summaryCache.key === key && summaryCache.value) { return summaryCache.value; }
+  const reasons = new Map();
+  const builders = [];
+  for (const [resPath, entry] of fileIndex) {
+    if (settings.ignoreWriters.some(glob => globMatches(glob, resPath))) { continue; }
+    if (entry.dynamic) { builders.push(entry.dynamic); }
+    // A lone name (no dot) is a top-level variable, or a whole folder only where the
+    // line touches the variable storage: "laripo" in a res://laripo/ path writes nothing.
+    const counts = name => under.has(name) && (name.includes('.') || variables.has(name) || entry.storage.has(name));
+    for (const name of entry.writes) { if (counts(name) && !reasons.has(name)) { reasons.set(name, `${resPath} writes it`); } }
+    // A folder (not a single variable) copied into a script variable can be written through it.
+    for (const name of entry.aliases) { if (counts(name) && !variables.has(name) && entry.storage.has(name) && !reasons.has(name)) { reasons.set(name, `${resPath} keeps its folder in a variable`); } }
+  }
+  const value = { reasons, builders, dynamic: builders[0] || null };
+  summaryCache = { key, value };
+  return value;
 }
 
 /**
@@ -234,25 +318,35 @@ function variableModel() {
         const path = prefix ? `${prefix}.${name}` : name;
         if (node.children) { walk(node.children, path); continue; }
         const value = literalValue(node.value);
-        const info = { any: value ? null : `its default (${node.value}) isn't a plain value`, values: new Map() };
+        // mixed: some write of unknown type; arith: changed by += -= *= /= with a number.
+        const info = { any: value ? null : `its default (${node.value}) isn't a plain value`, values: new Map(), mixed: !value, arith: false };
         if (value) { info.values.set(valueKey(value), { value, sources: [{ where: 'its default in project.godot', uri: null, line: -1 }] }); }
-        if (settings.external.some(folder => path === folder || path.startsWith(`${folder}.`))) { info.any = 'its folder is marked "external" (dtl_syntax.json deadbranch)'; }
+        if (settings.external.some(folder => path === folder || path.startsWith(`${folder}.`))) { info.any = 'its folder is marked "external" (dtl_syntax.json deadbranch)'; info.mixed = true; }
         variables.set(path, info);
       }
     };
     walk(state.cachedVariablesTree, '');
+    // Each variable under every folder of its path ("a" and "a.b" hold "a.b.c").
+    const under = new Map();
+    for (const path of variables.keys()) {
+      const parts = path.split('.');
+      for (let length = 1; length <= parts.length; length++) {
+        const prefix = parts.slice(0, length).join('.');
+        if (!under.has(prefix)) { under.set(prefix, []); }
+        under.get(prefix).push(path);
+      }
+    }
     const anyOf = (path, reason) => {
-      for (const [name, info] of variables) {
-        if (!info.any && (name === path || name.startsWith(`${path}.`))) { info.any = reason; }
+      for (const name of under.get(path) || []) {
+        const info = variables.get(name);
+        if (!info.any) { info.any = reason; }
+        info.mixed = true;
       }
     };
-    // ---- the other files' writes
-    let dynamic = null;
-    for (const [resPath, entry] of fileIndex) {
-      if (settings.ignoreWriters.some(glob => globMatches(glob, resPath))) { continue; }
-      if (entry.dynamic && !dynamic) { dynamic = entry.dynamic; }
-      for (const name of entry.writes) { if (variables.has(name) || [...variables.keys()].some(path => path.startsWith(`${name}.`))) { anyOf(name, `${resPath} writes it`); } }
-    }
+    // ---- the other files' writes (summarized once per index change)
+    const summary = fileWritesSummary(settings, globMatches, under, variables);
+    for (const [path, reason] of summary.reasons) { anyOf(path, reason); }
+    const dynamic = summary.dynamic;
     // ---- the timelines' writes
     const timelines = new Map();
     for (const [identifier, lines] of project.currentTimelineLines()) {
@@ -266,13 +360,24 @@ function variableModel() {
         const stripped = text.trim();
         if (stripped === '' || stripped.startsWith('#')) { return; }
         const where = `${name}:${line + 1}`;
-        const set = /^set\s+(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_.]*))\s*(=|\+=|-=|\*=|\/=)\s*(.*?)\s*(?:#id:\S+)?$/.exec(stripped);
+        const set = /^set\s*(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_.]*))\s*(=|\+=|-=|\*=|\/=)\s*(.*?)\s*(?:#id:\S+)?$/.exec(stripped);
+        if (!set && /^set/.test(stripped)) {
+          // Dialogic reads any line starting with "set" as a set event: what it names may be written.
+          for (const path of codeNames(stripped.replace(/[{}]/g, ' '))) { if (path.includes('.') || variables.has(path)) { anyOf(path, `${where} may set it (a set line the reader can't read)`); } }
+          return;
+        }
         if (set) {
           const path = (set[1] !== undefined ? set[1] : set[2]).trim();
           const value = set[3] === '=' ? literalValue(set[4]) : undefined;
           if (!variables.has(path)) { anyOf(path, `${where} sets it as a whole folder`); return; }
           const info = variables.get(path);
-          if (!value) { info.any = info.any || `${where} computes it (${set[3]} ${set[4]})`; return; }
+          if (!value) {
+            info.any = info.any || `${where} computes it (${set[3]} ${set[4]})`;
+            // += 1 on a number keeps a number; anything else may be any type.
+            const step = literalValue(set[4]);
+            if (set[3] !== '=' && step && (step.type === 'int' || step.type === 'float')) { info.arith = true; } else { info.mixed = true; }
+            return;
+          }
           const key = valueKey(value);
           if (!info.values.has(key)) { info.values.set(key, { value, sources: [] }); }
           info.values.get(key).sources.push({ where, uri, line });
@@ -280,21 +385,24 @@ function variableModel() {
         }
         // Read-only places: a condition, a text's {braces}. Anything else naming a variable writes it as far as the reader knows.
         if (/^(?:if|elif)\s/.test(stripped) || stripped === 'else:' || stripped.startsWith('else')) { return; }
-        const named = [...stripped.matchAll(/(?:var\s*=\s*"|")([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)"/g)].map(match => match[1]);
+        const named = [...stripped.matchAll(/"\{?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}?"/g)].map(match => match[1]);
         if (/^\[text_input\b/.test(stripped)) {
-          const target = (/\bvar\s*=\s*"([^"]+)"/.exec(stripped) || [])[1];
-          if (target) { anyOf(target, `${where} asks the player for it (text_input)`); }
+          const target = (/\bvar\s*=\s*"\{?([^"{}]+)\}?"/.exec(stripped) || [])[1];
+          if (target) { anyOf(target.trim(), `${where} asks the player for it (text_input)`); }
           return;
         }
-        if (/^do\s|^\[/.test(stripped)) {
-          for (const path of [...named, ...[...stripped.matchAll(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/g)].map(match => match[1])]) {
-            if (/^do\s/.test(stripped) || named.includes(path)) { anyOf(path, `${where} passes it to ${/^do\s/.test(stripped) ? 'a do call' : 'an event'}`); }
+        // A do call: every name it mentions (VAR.db.set("x", 1) names db). An event: its quoted names.
+        if (/^do\s/.test(stripped)) {
+          const storage = /\bVAR\b|\b(?:set_variable|set_dialogic_variable)\s*\(/.test(stripped);
+          for (const path of codeNames(stripped.slice(2))) {
+            if (path.includes('.') || variables.has(path) || storage) { anyOf(path, `${where} passes it to a do call`); }
           }
+        } else if (/^\[/.test(stripped)) {
+          for (const path of named) { for (const name of codeNames(`"${path}"`)) { if (name.includes('.') || variables.has(name)) { anyOf(name, `${where} passes it to an event`); } } }
         }
       });
     }
-    const builders = [...fileIndex].filter(([resPath, entry]) => entry.dynamic && !settings.ignoreWriters.some(glob => globMatches(glob, resPath))).map(([, entry]) => entry.dynamic);
-    return { variables, dynamic, builders };
+    return { variables, dynamic, builders: summary.builders };
   });
 }
 
@@ -328,8 +436,12 @@ function parseCondition(source) {
   };
   const primary = () => {
     const token = next();
-    if (token.kind === 'number') { return { kind: 'literal', value: literalValue(token.text) || { type: 'unknown' } }; }
-    if (token.kind === 'string') { return { kind: 'literal', value: literalValue(token.text) || { type: 'unknown' } }; }
+    // A number written another way (1e3, 0x10, 1_000), a text holding {braces}: not judged.
+    if (token.kind === 'number' || token.kind === 'string') {
+      const value = literalValue(token.text);
+      if (!value) { throw new Error('unknown'); }
+      return { kind: 'literal', value };
+    }
     if (token.kind === 'var') { return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(token.text.trim()) ? { kind: 'var', path: token.text.trim() } : { kind: 'unknown' }; }
     if (token.kind === 'name' && (token.text === 'true' || token.text === 'false')) { return { kind: 'literal', value: { type: 'bool', v: token.text === 'true' } }; }
     if (token.kind === 'op' && token.text === '(') {
@@ -347,7 +459,13 @@ function parseCondition(source) {
   };
   const unary = () => {
     if (isOp('-')) { next(); return { kind: 'negate', operand: unary() }; }
-    if (isWord('not') || isOp('!')) { next(); return { kind: 'not', operand: unary() }; }
+    if (isWord('not') || isOp('!')) {
+      next();
+      const operand = unary();
+      // `not {a} == 1`: how tightly Godot binds `not` there isn't sure - not judged.
+      if (peek().kind === 'op' && ['==', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/', '%'].includes(peek().text)) { throw new Error('unknown'); }
+      return { kind: 'not', operand };
+    }
     return postfix();
   };
   const multiply = binary(unary, ['*', '/', '%']);
@@ -380,49 +498,50 @@ function variablesOf(tree, out = new Set()) {
  */
 function evaluate(tree, values) {
   const error = { type: 'error' };
+  const unknown = { type: 'unknown' };
+  const numeric = value => value.type === 'int' || value.type === 'float';
   switch (tree.kind) {
-    case 'literal': return tree.value.type === 'unknown' ? error : tree.value;
-    case 'var': return values.get(tree.path) || error;
+    case 'literal': return tree.value;
+    case 'var': return values.get(tree.path) || unknown;
     case 'negate': {
       const operand = evaluate(tree.operand, values);
-      return operand.type === 'int' || operand.type === 'float' ? { type: operand.type, v: -operand.v } : error;
+      if (operand.type === 'error' || operand.type === 'unknown') { return operand; }
+      return numeric(operand) ? { type: operand.type, v: -operand.v } : unknown;
     }
     case 'not': {
       const operand = evaluate(tree.operand, values);
-      return operand.type === 'error' ? error : { type: 'bool', v: !truthy(operand) };
+      if (operand.type === 'error' || operand.type === 'unknown') { return operand; }
+      return operand.type === 'bool' ? { type: 'bool', v: !operand.v } : unknown;
     }
     case 'binary': {
-      if (tree.operator === 'and' || tree.operator === 'or') {
-        const left = evaluate(tree.left, values);
-        if (left.type === 'error') { return error; }
-        if (tree.operator === 'and' && !truthy(left)) { return { type: 'bool', v: false }; }
-        if (tree.operator === 'or' && truthy(left)) { return { type: 'bool', v: true }; }
-        const right = evaluate(tree.right, values);
-        return right.type === 'error' ? error : { type: 'bool', v: truthy(right) };
-      }
+      // Godot's Expression evaluates both sides (no short-circuit): an error on either fails it.
       const left = evaluate(tree.left, values);
       const right = evaluate(tree.right, values);
       if (left.type === 'error' || right.type === 'error') { return error; }
-      const numeric = value => value.type === 'int' || value.type === 'float';
+      if (left.type === 'unknown' || right.type === 'unknown') { return unknown; }
+      if (tree.operator === 'and' || tree.operator === 'or') {
+        if (left.type !== 'bool' || right.type !== 'bool') { return unknown; }
+        return { type: 'bool', v: tree.operator === 'and' ? left.v && right.v : left.v || right.v };
+      }
       if (['==', '!='].includes(tree.operator)) {
-        let same;
-        if (numeric(left) && numeric(right)) { same = left.v === right.v; } else if (left.type === right.type) { same = left.v === right.v; } else { return error; }
+        // Different types (a text and a number, a bool and an int): not sure what Godot says - not judged.
+        if (!(numeric(left) && numeric(right)) && left.type !== right.type) { return unknown; }
+        const same = left.v === right.v;
         return { type: 'bool', v: tree.operator === '==' ? same : !same };
       }
       if (['<', '>', '<=', '>='].includes(tree.operator)) {
-        if (!(numeric(left) && numeric(right)) && !(left.type === 'String' && right.type === 'String')) { return error; }
-        const result = { '<': left.v < right.v, '>': left.v > right.v, '<=': left.v <= right.v, '>=': left.v >= right.v }[tree.operator];
-        return { type: 'bool', v: result };
+        if (!(numeric(left) && numeric(right)) && !(left.type === 'String' && right.type === 'String')) { return unknown; }
+        return { type: 'bool', v: { '<': left.v < right.v, '>': left.v > right.v, '<=': left.v <= right.v, '>=': left.v >= right.v }[tree.operator] };
       }
       if (tree.operator === '+' && left.type === 'String' && right.type === 'String') { return { type: 'String', v: left.v + right.v }; }
-      if (!(numeric(left) && numeric(right))) { return error; }
+      if (!(numeric(left) && numeric(right))) { return unknown; }
       const type = left.type === 'float' || right.type === 'float' ? 'float' : 'int';
-      if ((tree.operator === '/' || tree.operator === '%') && right.v === 0) { return error; }
+      if ((tree.operator === '/' || tree.operator === '%') && (right.v === 0 || type === 'float')) { return unknown; } // inf, float modulo: not judged
       let v = { '+': left.v + right.v, '-': left.v - right.v, '*': left.v * right.v, '/': left.v / right.v, '%': left.v % right.v }[tree.operator];
       if (type === 'int' && (tree.operator === '/' || tree.operator === '%')) { v = Math.trunc(v); }
       return { type, v };
     }
-    default: return error;
+    default: return unknown;
   }
 }
 
@@ -441,7 +560,7 @@ function truthy(value) {
  *
  * @param {object[]} trees
  * @param {string} path
- * @param {string | null} type - its default's type, if known
+ * @param {boolean} type - true: it only ever holds numbers (only numbers are tried)
  * @returns {{type: string, v: any}[] | null}
  */
 function criticalValues(trees, path, type) {
@@ -462,14 +581,13 @@ function criticalValues(trees, path, type) {
   if (!ok) { return null; }
   // It may hold any type (a script or a resource writes it): every kind of
   // value its comparisons could meet - bools, numbers around each literal, texts.
-  void type;
   const numbers = literals.filter(value => value.type === 'int' || value.type === 'float').map(value => value.v);
   const texts = literals.filter(value => value.type === 'String').map(value => value.v);
-  const out = [{ type: 'bool', v: true }, { type: 'bool', v: false }];
+  const out = type === true ? [] : [{ type: 'bool', v: true }, { type: 'bool', v: false }];
   const points = new Set([-1e9, 0, 1e9]);
   for (const n of numbers) { [n - 1, n - 0.5, n, n + 0.5, n + 1].forEach(point => points.add(point)); }
   for (const v of points) { out.push({ type: Number.isInteger(v) ? 'int' : 'float', v }); if (Number.isInteger(v)) { out.push({ type: 'float', v }); } }
-  for (const v of new Set([...texts, '', '\u0000another text'])) { out.push({ type: 'String', v }); }
+  if (type !== true) { for (const v of new Set([...texts, '', '\u0000another text'])) { out.push({ type: 'String', v }); } }
   return out;
 }
 
@@ -500,8 +618,13 @@ function collectChains(lines) {
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line];
     const stripped = text.trim();
-    if (stripped === '' || stripped.startsWith('#')) { continue; }
+    if (stripped === '') { continue; }
     const indent = indentOf(text);
+    if (stripped.startsWith('#')) {
+      // Dialogic makes a comment line an event: an elif / else after it stands alone.
+      for (const key of [...open.keys()]) { if (key >= indent) { open.delete(key); } }
+      continue;
+    }
     for (const key of [...open.keys()]) { if (key > indent) { open.delete(key); } }
     const ifMatch = /^(if|elif)\s+(.*?):?\s*$/.exec(stripped.replace(/\s+#id:\S+$/, ''));
     if (ifMatch && ifMatch[1] === 'if') {
@@ -560,8 +683,9 @@ function findDeadBranches(lines, options = {}) {
       const info = model.variables.get(path);
       if (!info) { ok = false; break; } // not a declared variable (an autoload's...): not judged
       if (info.any) {
-        const type = [...info.values.values()][0] ? [...info.values.values()][0].value.type : null;
-        const points = criticalValues(judged, path, type);
+        // Only numbers when every write is a number or arithmetic on a number.
+        const numericOnly = info.arith && !info.mixed && [...info.values.values()].every(entry => entry.value.type === 'int' || entry.value.type === 'float');
+        const points = criticalValues(judged, path, numericOnly);
         if (!points) { ok = false; break; }
         domains.set(path, points);
         reasons.set(path, { any: info.any });
@@ -585,7 +709,9 @@ function findDeadBranches(lines, options = {}) {
       for (let branch = 0; branch < chain.branches.length; branch++) {
         if (branch >= usable) { for (let rest = branch; rest < runs.length; rest++) { runs[rest] = true; } return; } // past an unreadable condition: anything
         if (chain.branches[branch].condition === null) { runs[branch] = true; return; } // else
-        if (truthy(evaluate(trees[branch], values))) { runs[branch] = true; return; }
+        const result = evaluate(trees[branch], values);
+        if (result.type === 'unknown') { runs[branch] = true; continue; } // may run, or may not: the next ones too
+        if (result.type !== 'error' && truthy(result)) { runs[branch] = true; return; }
       }
     };
     visit(0, new Map());
@@ -683,7 +809,11 @@ async function showDeadBranchReport() {
 let channelInstance = null;
 const deadBranchChannel = () => (channelInstance = channelInstance || vscode.window.createOutputChannel('DTL Reader: dead branches'));
 
+/** For tests: the index's state. */
+const indexStats = () => ({ files: fileIndex.size, timelines: extraTimelines.size, ready: indexReady, version: fileIndexVersion, generation: refreshGeneration });
+
 Object.assign(module.exports, {
+  indexStats,
   literalValue,
   parseCondition,
   evaluate,

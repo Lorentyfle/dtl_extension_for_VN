@@ -16,6 +16,8 @@ exports.run = suite(async () => {
   const lines = [...new Set(dead.map(d => d.range.start.line))].sort((a, b) => a - b);
   check('dead: never written (5), impossible value (7), contradiction (15), only read by a script (21), constant (28), else after true (32), choice (40)',
     JSON.stringify(lines) === JSON.stringify([5, 7, 15, 21, 28, 32, 40]), dead.map(d => `${d.range.start.line}: ${d.message}`));
+  check('the review\'s cases are never dead (not with a comparison, a comment before else, script writes of a top-level var and through .set(), braces in a set text, set without spaces, 1e3)',
+    !dead.some(d => d.range.start.line >= 43), dead.filter(d => d.range.start.line >= 43).map(d => `${d.range.start.line}: ${d.message}`));
   const choiceHit = dead.find(d => d.range.start.line === 7);
   check('the proof lists the writes with links (db.choice = 1 at dead.dtl:1, = 2 at :2, default 0)',
     !!choiceHit && choiceHit.message.includes('0 / 1 / 2') && (choiceHit.relatedInformation || []).some(info => info.message.includes('= 1') && info.location.range.start.line === 0),

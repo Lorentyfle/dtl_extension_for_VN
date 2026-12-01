@@ -266,7 +266,7 @@ function activate(context) {
   );
   // 2.6.0 (M7): deadBranch - the writes of scripts, scenes, resources and unlisted timelines.
   const deadBranch = require('./diagnostics/dead-branch');
-  const writeWatcher = vscode.workspace.createFileSystemWatcher('**/*.{gd,tscn,tres,json,cfg,dtl}');
+  const writeWatcher = vscode.workspace.createFileSystemWatcher('**/*.{gd,cs,tscn,tres,scn,json,cfg,ini,dtl}');
   writeWatcher.onDidChange(uri => deadBranch.onSourceChanged(uri, false));
   writeWatcher.onDidCreate(uri => deadBranch.onSourceChanged(uri, false));
   writeWatcher.onDidDelete(uri => deadBranch.onSourceChanged(uri, true));
