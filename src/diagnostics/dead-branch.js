@@ -1,0 +1,680 @@
+// -----------------------------------------------------------------------------
+// deadBranch (2.6.0, M7): an `if` / `elif` / `else` / choice that can never
+// run because of the values its variables can have - counted over EVERY
+// write of the whole project, in any order (a value carried over from another
+// timeline, or written later and brought back by a jump or a load, is a write
+// somewhere). Never a guess:
+//   - a variable is "anything possible" (never flagged) as soon as one write
+//     isn't fully understood: a computed set (+=, an expression, {other}), a
+//     text_input, an event or a `do` naming it, a script / scene / resource /
+//     json mentioning it (or building its name), an "external" folder;
+//   - a condition the reader can't evaluate completely leaves its branch alone;
+//   - each hit lists its proof (the default and every write, with links);
+//   - `## @not_dead` above an if / elif / choice silences it.
+// Off by default (dtlReader.diagnostics.deadBranch = "off"): run the report
+// (DTL Reader: Dead branch report) and judge its hits before turning it on.
+// Dialogic: an `if` whose expression fails counts as false
+// (Modules/Condition/event_condition.gd, subsystem_expression.gd execute_condition).
+// -----------------------------------------------------------------------------
+const vscode = require('vscode');
+const state = require('../state');
+const syntax = require('../timeline/syntax');
+const { tokenize } = require('../timeline/expression');
+
+/** How many value combinations a condition chain is evaluated on, at most. */
+const MAX_COMBINATIONS = 4096;
+
+// =============================================================================
+// VALUES
+// =============================================================================
+
+/**
+ * A Godot literal as a value, or undefined when it isn't a plain literal.
+ *
+ * @param {string} raw
+ * @returns {{type: string, v: any} | undefined}
+ */
+function literalValue(raw) {
+  const text = String(raw).trim();
+  if (/^-?\d+$/.test(text)) { return { type: 'int', v: Number(text) }; }
+  if (/^-?(?:\d+\.\d*|\.\d+)(?:e-?\d+)?$/i.test(text)) { return { type: 'float', v: Number(text) }; }
+  if (text === 'true' || text === 'false') { return { type: 'bool', v: text === 'true' }; }
+  const quoted = /^&?"((?:[^"\\]|\\.)*)"$/.exec(text) || /^'((?:[^'\\]|\\.)*)'$/.exec(text);
+  if (quoted) { return { type: 'String', v: quoted[1].replace(/\\(.)/g, '$1') }; }
+  return undefined;
+}
+
+/** @param {{type: string, v: any}} value @returns {string} */
+const valueKey = value => `${value.type}:${value.v}`;
+/** @param {{type: string, v: any}} value @returns {string} */
+const showValue = value => (value.type === 'String' ? `"${value.v}"` : String(value.v));
+
+// =============================================================================
+// WHO WRITES WHAT (the whole project)
+// =============================================================================
+
+/**
+ * What the project's other files say about the variables: per file, the
+ * dotted names it writes (or may write), and whether it writes names it
+ * builds (then every variable is "anything possible", unless that file is in
+ * the addons' "deadbranch.ignore_writers").
+ *
+ * @type {Map<string, {writes: Set<string>, mentions: Set<string>, dynamic: string | null}>}
+ */
+const fileIndex = new Map();
+/** Timelines not registered in project.godot (mods...): res path -> lines. @type {Map<string, string[]>} */
+const extraTimelines = new Map();
+let indexReady = false;
+
+/** Whether the check is on (the index is only built then). */
+const isEnabled = () => vscode.workspace.getConfiguration('dtlReader').get('diagnostics.deadBranch', 'off') !== 'off';
+
+/** Every dotted name of a text, with every suffix ("Dialogic.VAR.a.b" gives "VAR.a.b", "a.b"...). */
+function dottedNames(text) {
+  const out = new Set();
+  for (const match of text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.(?=["'\s+%]|$)|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+/g)) {
+    // "a.b." (a name being built): its folder counts, even a one-word one.
+    const building = match[0].endsWith('.');
+    const parts = match[0].replace(/\.$/, '').split('.');
+    for (let start = 0; start < parts.length - (building ? 0 : 1); start++) { out.add(parts.slice(start).join('.')); }
+  }
+  return out;
+}
+
+/**
+ * Read what one non-timeline file writes. A .gd line naming a variable is a
+ * write when it assigns, calls a setter, or builds the name ("a.b." + x, [ ]).
+ * Scenes, resources and json files: any mention counts (an activity's
+ * "variable", a manifest's "writes"...).
+ *
+ * @param {string} resPath
+ * @param {string} text
+ */
+function indexFile(resPath, text) {
+  fileIndex.set(resPath, readFileWrites(resPath, text));
+}
+
+/**
+ * What one file writes (see indexFile).
+ *
+ * @param {string} resPath
+ * @param {string} text
+ * @returns {{writes: Set<string>, mentions: Set<string>, dynamic: string | null}}
+ */
+function readFileWrites(resPath, text) {
+  const entry = { writes: new Set(), mentions: new Set(), dynamic: null };
+  if (/\.gd$/i.test(resPath)) {
+    text.split(/\r?\n/).forEach((line, index) => {
+      const code = line.replace(/(^|[^"'])#.*$/, '$1');
+      // A setter whose name isn't one whole literal ("a." + x, a variable):
+      // anything possible, for every variable.
+      for (const call of code.matchAll(/\b(?:set_variable|set_dialogic_variable)\s*\(\s*/g)) {
+        const rest = code.slice(call.index + call[0].length);
+        if (!/^(?:"[^"]*"|'[^']*')\s*[,)]/.test(rest) && !entry.dynamic) { entry.dynamic = `${resPath}:${index + 1}`; }
+      }
+      const names = dottedNames(code);
+      if (names.size === 0) { return; }
+      if (/\b(?:set_variable|set_dialogic_variable)\s*\(|\.set\(|\.erase\(|\.merge\(|\.clear\(\)/.test(code)) {
+        for (const name of names) { entry.writes.add(name); }
+        return;
+      }
+      // An assignment: the names on its left are written, the others only read.
+      const assignment = /(?:\+=|-=|\*=|\/=|%=|(?<![=!<>:])=(?!=))/.exec(code);
+      const written = assignment ? dottedNames(code.slice(0, assignment.index)) : new Set();
+      for (const name of names) { (written.has(name) ? entry.writes : entry.mentions).add(name); }
+    });
+  } else {
+    for (const name of dottedNames(text)) { entry.writes.add(name); }
+  }
+  return entry;
+}
+
+/**
+ * Re-read the project's files for the writes (only while the check is on):
+ * scripts, scenes, resources, json files, and the timelines Dialogic doesn't list.
+ */
+async function refreshDeadBranchSources(force = false) {
+  if (reportRunning && !force) { return; } // the report reads its own copy
+  const generation = ++refreshGeneration;
+  if (!state.projectRootUri || (!isEnabled() && !force)) { fileIndex.clear(); extraTimelines.clear(); indexReady = false; return; }
+  const newIndex = new Map();
+  const newTimelines = new Map();
+  const project = require('../project');
+  const registered = new Set([...state.cachedTimelinePaths.values()].map(path => path.toLowerCase()));
+  for (const resPath of state.cachedResourcePaths) {
+    const lower = resPath.toLowerCase();
+    if (lower.startsWith('res://addons/dialogic/')) { continue; } // Dialogic itself (its editor and subsystems)
+    const isTimeline = lower.endsWith('.dtl');
+    if (!isTimeline && !/\.(?:gd|tscn|tres|json|cfg)$/.test(lower)) { continue; }
+    if (isTimeline && registered.has(lower)) { continue; }
+    try {
+      const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8');
+      if (isTimeline) { newTimelines.set(resPath, text.split(/\r?\n/)); } else { newIndex.set(resPath, readFileWrites(resPath, text)); }
+    } catch (error) { /* unreadable: nothing from it */ }
+  }
+  if (generation !== refreshGeneration) { return; } // a newer refresh started: it wins
+  fileIndex.clear();
+  for (const [key, value] of newIndex) { fileIndex.set(key, value); }
+  extraTimelines.clear();
+  for (const [key, value] of newTimelines) { extraTimelines.set(key, value); }
+  indexReady = true;
+}
+
+/** The refresh in progress (an older one finishing late doesn't overwrite a newer one). */
+let refreshGeneration = 0;
+/** The report is reading the project (a refresh doesn't clear its index meanwhile). */
+let reportRunning = false;
+
+/**
+ * A file was saved or created: re-read its writes (or drop them when deleted).
+ *
+ * @param {vscode.Uri} uri
+ * @param {boolean} deleted
+ */
+async function onSourceChanged(uri, deleted) {
+  if (!indexReady || !isEnabled()) { return; }
+  const project = require('../project');
+  const resPath = project.toResPath(uri);
+  if (!resPath || resPath.toLowerCase().startsWith('res://addons/dialogic/')) { return; }
+  const isTimeline = /\.dtl$/i.test(resPath);
+  if (isTimeline && [...state.cachedTimelinePaths.values()].some(path => path.toLowerCase() === resPath.toLowerCase())) { return; }
+  if (deleted) { fileIndex.delete(resPath); extraTimelines.delete(resPath); } else {
+    try {
+      const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+      if (isTimeline) { extraTimelines.set(resPath, text.split(/\r?\n/)); } else { indexFile(resPath, text); }
+    } catch (error) { return; }
+  }
+  require('./index').refreshAllDiagnostics();
+}
+
+/** The addons' "deadbranch" settings (dtl_syntax.json): external folders, writers to ignore. */
+function addonSettings() {
+  const out = { external: [], ignoreWriters: [] };
+  for (const file of require('../features/addon-syntax').deadBranchSettings) {
+    out.external.push(...file.external);
+    out.ignoreWriters.push(...file.ignoreWriters);
+  }
+  return out;
+}
+
+/**
+ * What each variable can hold, over the whole project: its default and every
+ * write; "anything possible" with the reason as soon as one isn't understood.
+ *
+ * @returns {{variables: Map<string, {any: string | null, values: Map<string, {value: object, sources: {where: string, uri: vscode.Uri | null, line: number}[]}>}>, dynamic: string | null}}
+ */
+function variableModel() {
+  const problems = require('./index');
+  return problems.oncePerRound('deadBranchModel', () => {
+    const project = require('../project');
+    const settings = addonSettings();
+    const globMatches = require('../features/comment-tags').globMatches;
+    const variables = new Map();
+    // ---- the declared variables and their defaults
+    const walk = (level, prefix) => {
+      for (const [name, node] of level) {
+        const path = prefix ? `${prefix}.${name}` : name;
+        if (node.children) { walk(node.children, path); continue; }
+        const value = literalValue(node.value);
+        const info = { any: value ? null : `its default (${node.value}) isn't a plain value`, values: new Map() };
+        if (value) { info.values.set(valueKey(value), { value, sources: [{ where: 'its default in project.godot', uri: null, line: -1 }] }); }
+        if (settings.external.some(folder => path === folder || path.startsWith(`${folder}.`))) { info.any = 'its folder is marked "external" (dtl_syntax.json deadbranch)'; }
+        variables.set(path, info);
+      }
+    };
+    walk(state.cachedVariablesTree, '');
+    const anyOf = (path, reason) => {
+      for (const [name, info] of variables) {
+        if (!info.any && (name === path || name.startsWith(`${path}.`))) { info.any = reason; }
+      }
+    };
+    // ---- the other files' writes
+    let dynamic = null;
+    for (const [resPath, entry] of fileIndex) {
+      if (settings.ignoreWriters.some(glob => globMatches(glob, resPath))) { continue; }
+      if (entry.dynamic && !dynamic) { dynamic = entry.dynamic; }
+      for (const name of entry.writes) { if (variables.has(name) || [...variables.keys()].some(path => path.startsWith(`${name}.`))) { anyOf(name, `${resPath} writes it`); } }
+    }
+    // ---- the timelines' writes
+    const timelines = new Map();
+    for (const [identifier, lines] of project.currentTimelineLines()) {
+      const resPath = state.cachedTimelinePaths.get(identifier);
+      timelines.set(identifier, { lines, uri: resPath ? project.resolveResourcePath(resPath) : (identifier.startsWith('file:') ? vscode.Uri.parse(identifier) : null) });
+    }
+    for (const [resPath, lines] of extraTimelines) { timelines.set(resPath, { lines, uri: project.resolveResourcePath(resPath) }); }
+    for (const [identifier, { lines, uri }] of timelines) {
+      const name = identifier.startsWith('file:') ? decodeURIComponent(identifier.split('/').pop()) : identifier.split('/').pop();
+      lines.forEach((text, line) => {
+        const stripped = text.trim();
+        if (stripped === '' || stripped.startsWith('#')) { return; }
+        const where = `${name}:${line + 1}`;
+        const set = /^set\s+(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_.]*))\s*(=|\+=|-=|\*=|\/=)\s*(.*?)\s*(?:#id:\S+)?$/.exec(stripped);
+        if (set) {
+          const path = (set[1] !== undefined ? set[1] : set[2]).trim();
+          const value = set[3] === '=' ? literalValue(set[4]) : undefined;
+          if (!variables.has(path)) { anyOf(path, `${where} sets it as a whole folder`); return; }
+          const info = variables.get(path);
+          if (!value) { info.any = info.any || `${where} computes it (${set[3]} ${set[4]})`; return; }
+          const key = valueKey(value);
+          if (!info.values.has(key)) { info.values.set(key, { value, sources: [] }); }
+          info.values.get(key).sources.push({ where, uri, line });
+          return;
+        }
+        // Read-only places: a condition, a text's {braces}. Anything else naming a variable writes it as far as the reader knows.
+        if (/^(?:if|elif)\s/.test(stripped) || stripped === 'else:' || stripped.startsWith('else')) { return; }
+        const named = [...stripped.matchAll(/(?:var\s*=\s*"|")([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)"/g)].map(match => match[1]);
+        if (/^\[text_input\b/.test(stripped)) {
+          const target = (/\bvar\s*=\s*"([^"]+)"/.exec(stripped) || [])[1];
+          if (target) { anyOf(target, `${where} asks the player for it (text_input)`); }
+          return;
+        }
+        if (/^do\s|^\[/.test(stripped)) {
+          for (const path of [...named, ...[...stripped.matchAll(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/g)].map(match => match[1])]) {
+            if (/^do\s/.test(stripped) || named.includes(path)) { anyOf(path, `${where} passes it to ${/^do\s/.test(stripped) ? 'a do call' : 'an event'}`); }
+          }
+        }
+      });
+    }
+    return { variables, dynamic };
+  });
+}
+
+// =============================================================================
+// EVALUATING A CONDITION
+// =============================================================================
+
+/**
+ * Parse a condition into a small tree: literals, {variables}, and / or / not,
+ * comparisons, arithmetic. Anything else (a call, a name, a member) is an
+ * "unknown" node: the condition then isn't judged.
+ *
+ * @param {string} source
+ * @returns {object | null}
+ */
+function parseCondition(source) {
+  const { tokens, error } = tokenize(source);
+  if (error) { return null; }
+  let index = 0;
+  const peek = () => tokens[index];
+  const next = () => tokens[index++];
+  const isOp = (...texts) => peek().kind === 'op' && texts.includes(peek().text);
+  const isWord = (...texts) => peek().kind === 'name' && texts.includes(peek().text);
+  const binary = (sub, operators) => () => {
+    let left = sub();
+    while ((peek().kind === 'op' || peek().kind === 'name') && operators.includes(peek().text)) {
+      const operator = next().text;
+      left = { kind: 'binary', operator: { '&&': 'and', '||': 'or' }[operator] || operator, left, right: sub() };
+    }
+    return left;
+  };
+  const primary = () => {
+    const token = next();
+    if (token.kind === 'number') { return { kind: 'literal', value: literalValue(token.text) || { type: 'unknown' } }; }
+    if (token.kind === 'string') { return { kind: 'literal', value: literalValue(token.text) || { type: 'unknown' } }; }
+    if (token.kind === 'var') { return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(token.text.trim()) ? { kind: 'var', path: token.text.trim() } : { kind: 'unknown' }; }
+    if (token.kind === 'name' && (token.text === 'true' || token.text === 'false')) { return { kind: 'literal', value: { type: 'bool', v: token.text === 'true' } }; }
+    if (token.kind === 'op' && token.text === '(') {
+      const inner = orExpression();
+      if (!isOp(')')) { throw new Error('unclosed'); }
+      next();
+      return inner;
+    }
+    throw new Error('unknown');
+  };
+  const postfix = () => {
+    const value = primary();
+    if (isOp('.', '(', '[')) { throw new Error('unknown'); } // a member, a call, an index: not judged
+    return value;
+  };
+  const unary = () => {
+    if (isOp('-')) { next(); return { kind: 'negate', operand: unary() }; }
+    if (isWord('not') || isOp('!')) { next(); return { kind: 'not', operand: unary() }; }
+    return postfix();
+  };
+  const multiply = binary(unary, ['*', '/', '%']);
+  const add = binary(multiply, ['+', '-']);
+  const compare = binary(add, ['==', '!=', '<', '>', '<=', '>=']);
+  const andExpression = binary(compare, ['and', '&&']);
+  const orExpression = binary(andExpression, ['or', '||']);
+  try {
+    const tree = orExpression();
+    return peek().kind === 'end' ? tree : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/** The variables a tree reads. */
+function variablesOf(tree, out = new Set()) {
+  if (!tree) { return out; }
+  if (tree.kind === 'var') { out.add(tree.path); }
+  for (const child of [tree.left, tree.right, tree.operand]) { if (child) { variablesOf(child, out); } }
+  return out;
+}
+
+/**
+ * Evaluate a tree as Godot's Expression would, on values. A type Godot
+ * refuses (a number compared to a text...) is an error: Dialogic then counts
+ * the condition as false.
+ *
+ * @returns {{type: string, v: any}} type "error" on an error
+ */
+function evaluate(tree, values) {
+  const error = { type: 'error' };
+  switch (tree.kind) {
+    case 'literal': return tree.value.type === 'unknown' ? error : tree.value;
+    case 'var': return values.get(tree.path) || error;
+    case 'negate': {
+      const operand = evaluate(tree.operand, values);
+      return operand.type === 'int' || operand.type === 'float' ? { type: operand.type, v: -operand.v } : error;
+    }
+    case 'not': {
+      const operand = evaluate(tree.operand, values);
+      return operand.type === 'error' ? error : { type: 'bool', v: !truthy(operand) };
+    }
+    case 'binary': {
+      if (tree.operator === 'and' || tree.operator === 'or') {
+        const left = evaluate(tree.left, values);
+        if (left.type === 'error') { return error; }
+        if (tree.operator === 'and' && !truthy(left)) { return { type: 'bool', v: false }; }
+        if (tree.operator === 'or' && truthy(left)) { return { type: 'bool', v: true }; }
+        const right = evaluate(tree.right, values);
+        return right.type === 'error' ? error : { type: 'bool', v: truthy(right) };
+      }
+      const left = evaluate(tree.left, values);
+      const right = evaluate(tree.right, values);
+      if (left.type === 'error' || right.type === 'error') { return error; }
+      const numeric = value => value.type === 'int' || value.type === 'float';
+      if (['==', '!='].includes(tree.operator)) {
+        let same;
+        if (numeric(left) && numeric(right)) { same = left.v === right.v; } else if (left.type === right.type) { same = left.v === right.v; } else { return error; }
+        return { type: 'bool', v: tree.operator === '==' ? same : !same };
+      }
+      if (['<', '>', '<=', '>='].includes(tree.operator)) {
+        if (!(numeric(left) && numeric(right)) && !(left.type === 'String' && right.type === 'String')) { return error; }
+        const result = { '<': left.v < right.v, '>': left.v > right.v, '<=': left.v <= right.v, '>=': left.v >= right.v }[tree.operator];
+        return { type: 'bool', v: result };
+      }
+      if (tree.operator === '+' && left.type === 'String' && right.type === 'String') { return { type: 'String', v: left.v + right.v }; }
+      if (!(numeric(left) && numeric(right))) { return error; }
+      const type = left.type === 'float' || right.type === 'float' ? 'float' : 'int';
+      if ((tree.operator === '/' || tree.operator === '%') && right.v === 0) { return error; }
+      let v = { '+': left.v + right.v, '-': left.v - right.v, '*': left.v * right.v, '/': left.v / right.v, '%': left.v % right.v }[tree.operator];
+      if (type === 'int' && (tree.operator === '/' || tree.operator === '%')) { v = Math.trunc(v); }
+      return { type, v };
+    }
+    default: return error;
+  }
+}
+
+/** Godot's truthiness of a condition's result. */
+function truthy(value) {
+  if (value.type === 'bool') { return value.v; }
+  if (value.type === 'int' || value.type === 'float') { return value.v !== 0; }
+  if (value.type === 'String') { return value.v !== ''; }
+  return false;
+}
+
+/**
+ * For a variable that can hold anything: the values worth trying when it is
+ * only compared with literals (a comparison's result only changes at those
+ * literals). Null when it is used any other way (then nothing is judged).
+ *
+ * @param {object[]} trees
+ * @param {string} path
+ * @param {string | null} type - its default's type, if known
+ * @returns {{type: string, v: any}[] | null}
+ */
+function criticalValues(trees, path, type) {
+  const literals = [];
+  let ok = true;
+  const visit = (tree, parent) => {
+    if (!tree || !ok) { return; }
+    if (tree.kind === 'var' && tree.path === path) {
+      const comparison = parent && parent.kind === 'binary' && ['==', '!=', '<', '>', '<=', '>='].includes(parent.operator);
+      const other = comparison ? (parent.left === tree ? parent.right : parent.left) : null;
+      // Allowed: compared with a literal, or used as a condition itself (its truthiness).
+      const asCondition = !parent || parent.kind === 'not' || (parent.kind === 'binary' && ['and', 'or'].includes(parent.operator));
+      if (comparison && other.kind === 'literal' && other.value.type !== 'unknown') { literals.push(other.value); } else if (!asCondition) { ok = false; }
+    }
+    for (const child of [tree.left, tree.right, tree.operand]) { visit(child, tree); }
+  };
+  for (const tree of trees) { visit(tree, null); }
+  if (!ok) { return null; }
+  // It may hold any type (a script or a resource writes it): every kind of
+  // value its comparisons could meet - bools, numbers around each literal, texts.
+  void type;
+  const numbers = literals.filter(value => value.type === 'int' || value.type === 'float').map(value => value.v);
+  const texts = literals.filter(value => value.type === 'String').map(value => value.v);
+  const out = [{ type: 'bool', v: true }, { type: 'bool', v: false }];
+  const points = new Set([-1e9, 0, 1e9]);
+  for (const n of numbers) { [n - 1, n - 0.5, n, n + 0.5, n + 1].forEach(point => points.add(point)); }
+  for (const v of points) { out.push({ type: Number.isInteger(v) ? 'int' : 'float', v }); if (Number.isInteger(v)) { out.push({ type: 'float', v }); } }
+  for (const v of new Set([...texts, '', '\u0000another text'])) { out.push({ type: 'String', v }); }
+  return out;
+}
+
+// =============================================================================
+// THE CHECK
+// =============================================================================
+
+/**
+ * The if / elif / else chains and the choices with [if] of a timeline.
+ *
+ * @param {string[]} lines
+ * @returns {{branches: {line: number, kind: string, condition: string | null, end: number}[]}[]}
+ */
+function collectChains(lines) {
+  const indentOf = text => text.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+  const blockEnd = line => {
+    const indent = indentOf(lines[line]);
+    let last = line;
+    for (let next = line + 1; next < lines.length; next++) {
+      if (lines[next].trim() === '') { continue; }
+      if (indentOf(lines[next]) <= indent) { break; }
+      last = next;
+    }
+    return last;
+  };
+  const chains = [];
+  const open = new Map(); // indent -> the chain still open at that indent
+  for (let line = 0; line < lines.length; line++) {
+    const text = lines[line];
+    const stripped = text.trim();
+    if (stripped === '' || stripped.startsWith('#')) { continue; }
+    const indent = indentOf(text);
+    for (const key of [...open.keys()]) { if (key > indent) { open.delete(key); } }
+    const ifMatch = /^(if|elif)\s+(.*?):?\s*$/.exec(stripped.replace(/\s+#id:\S+$/, ''));
+    if (ifMatch && ifMatch[1] === 'if') {
+      const chain = { branches: [{ line, kind: 'if', condition: ifMatch[2], end: blockEnd(line) }] };
+      chains.push(chain);
+      open.set(indent, chain);
+      continue;
+    }
+    if ((ifMatch && ifMatch[1] === 'elif') || /^else\b/.test(stripped)) {
+      const chain = open.get(indent);
+      if (chain) { chain.branches.push({ line, kind: ifMatch ? 'elif' : 'else', condition: ifMatch ? ifMatch[2] : null, end: blockEnd(line) }); }
+      if (!ifMatch) { open.delete(indent); }
+      continue;
+    }
+    open.delete(indent);
+    const choice = /^-\s.*?\[if\s+([^\]]*?)\s*(?:\s(?:else|alt_text|extra_data)\s*=.*)?\]/.exec(stripped);
+    if (choice) { chains.push({ branches: [{ line, kind: 'choice', condition: choice[1], end: blockEnd(line) }], choice: true }); }
+  }
+  return chains;
+}
+
+/** Whether `## @not_dead` is in the comment block just above a line. */
+function silenced(lines, line) {
+  for (let above = line - 1; above >= 0 && lines[above].trim().startsWith('#'); above--) {
+    if (/^\s*##\s*@not_dead\b/.test(lines[above])) { return true; }
+  }
+  return false;
+}
+
+/**
+ * Judge a timeline's chains. Returns the dead branches with their proof.
+ *
+ * @param {string[]} lines
+ * @param {{ignoreDynamic?: boolean}} [options] - ignoreDynamic: judge even when a script builds names (the report's preview)
+ * @returns {{line: number, end: number, kind: string, message: string, proof: {where: string, uri: vscode.Uri | null, line: number}[]}[]}
+ */
+function findDeadBranches(lines, options = {}) {
+  const model = variableModel();
+  if (model.dynamic && !options.ignoreDynamic) { return []; } // a script writes names it builds: anything possible everywhere
+  const hits = [];
+  for (const chain of collectChains(lines)) {
+    if (chain.branches.some(branch => silenced(lines, branch.line))) { continue; }
+    const trees = chain.branches.map(branch => (branch.condition === null ? null : parseCondition(branch.condition)));
+    // Judge the branches up to the first condition that can't be read.
+    const known = trees.findIndex((tree, index) => chain.branches[index].condition !== null && tree === null);
+    const usable = known === -1 ? trees.length : known;
+    if (usable === 0) { continue; }
+    const judged = trees.slice(0, usable).filter(Boolean);
+    const paths = new Set();
+    judged.forEach(tree => variablesOf(tree, paths));
+    // The values each variable can take.
+    const domains = new Map();
+    let ok = true;
+    const reasons = new Map();
+    for (const path of paths) {
+      const info = model.variables.get(path);
+      if (!info) { ok = false; break; } // not a declared variable (an autoload's...): not judged
+      if (info.any) {
+        const type = [...info.values.values()][0] ? [...info.values.values()][0].value.type : null;
+        const points = criticalValues(judged, path, type);
+        if (!points) { ok = false; break; }
+        domains.set(path, points);
+        reasons.set(path, { any: info.any });
+      } else {
+        domains.set(path, [...info.values.values()].map(entry => entry.value));
+        reasons.set(path, { values: info.values });
+      }
+    }
+    if (!ok) { continue; }
+    let combinations = 1;
+    for (const domain of domains.values()) { combinations *= Math.max(1, domain.length); }
+    if (combinations > MAX_COMBINATIONS) { continue; }
+    // Which branch runs, for each combination.
+    const runs = new Array(chain.branches.length).fill(false);
+    const entries = [...domains.entries()];
+    const visit = (index, values) => {
+      if (index < entries.length) {
+        for (const value of entries[index][1]) { values.set(entries[index][0], value); visit(index + 1, values); }
+        return;
+      }
+      for (let branch = 0; branch < chain.branches.length; branch++) {
+        if (branch >= usable) { for (let rest = branch; rest < runs.length; rest++) { runs[rest] = true; } return; } // past an unreadable condition: anything
+        if (chain.branches[branch].condition === null) { runs[branch] = true; return; } // else
+        if (truthy(evaluate(trees[branch], values))) { runs[branch] = true; return; }
+      }
+    };
+    visit(0, new Map());
+    runs.forEach((ran, index) => {
+      if (ran || index >= usable) { return; }
+      const branch = chain.branches[index];
+      const proof = [];
+      const parts = [];
+      for (const [path, reason] of reasons) {
+        if (reason.values) {
+          const shown = [...reason.values.values()];
+          parts.push(`{${path}} is only ever ${shown.map(entry => showValue(entry.value)).join(' / ')}`);
+          for (const entry of shown) { for (const source of entry.sources) { proof.push({ ...source, value: showValue(entry.value), path }); } }
+        } else {
+          parts.push(`{${path}} can be anything (${reason.any}), but not a value that makes this true`);
+        }
+      }
+      const why = parts.length > 0 ? parts.join('; ') : 'the condition never changes';
+      const message = branch.kind === 'else'
+        ? `This else never runs: a condition above is always true (${why}).`
+        : branch.kind === 'choice'
+          ? `This choice is never shown as available: its [if] is never true (${why}).`
+          : `This ${branch.kind} never runs: ${index > 0 ? 'it is never true when the ones above are false' : 'its condition is never true'} (${why}).`;
+      hits.push({ line: branch.line, end: branch.end, kind: branch.kind, message, proof });
+    });
+  }
+  return hits;
+}
+
+/**
+ * @param {vscode.TextDocument} document
+ * @returns {vscode.Diagnostic[]}
+ */
+function findDeadBranchDiagnostics(document) {
+  const diagnostics = [];
+  if (!state.projectRootUri || !isEnabled() || !indexReady || !state.declaredProjectData.variables) { return diagnostics; }
+  const problems = require('./index');
+  const lines = syntax.documentLines(document);
+  for (const hit of findDeadBranches(lines)) {
+    const end = Math.max(hit.line, hit.end);
+    const diagnostic = problems.pushDiagnostic(diagnostics, 'deadBranch', new vscode.Range(hit.line, 0, end, lines[end].length), hit.message);
+    if (!diagnostic) { continue; }
+    diagnostic.tags = [vscode.DiagnosticTag.Unnecessary];
+    diagnostic.relatedInformation = hit.proof.slice(0, 20).map(source => new vscode.DiagnosticRelatedInformation(
+      source.uri ? new vscode.Location(source.uri, new vscode.Position(Math.max(0, source.line), 0)) : new vscode.Location(require('../project').resolveResourcePath('res://project.godot'), new vscode.Position(0, 0)),
+      `{${source.path}} = ${source.value}: ${source.where}`));
+  }
+  return diagnostics;
+}
+
+/**
+ * The report to judge the check before turning it on: every hit of every
+ * timeline with its proof, and what made variables "anything possible".
+ */
+async function showDeadBranchReport() {
+  const channel = deadBranchChannel();
+  channel.clear();
+  channel.show(true);
+  channel.appendLine('Reading the project...');
+  reportRunning = true;
+  try {
+    await refreshDeadBranchSources(true);
+    const model = variableModel();
+    if (model.dynamic) {
+      const builders = [...fileIndex].filter(([, entry]) => entry.dynamic).map(([, entry]) => entry.dynamic);
+      channel.appendLine(`Nothing is flagged: ${builders.length} script line(s) write variables whose names they build, so any variable may hold anything:`);
+      for (const where of builders) { channel.appendLine(`    ${where}`); }
+      channel.appendLine('If they are tools (a debug panel, a flags editor) or only write their own folder, list them in an addon\'s dtl_syntax.json: "deadbranch": {"ignore_writers": ["res://path/to/it.gd"]}.');
+      channel.appendLine('What would be flagged if they were ignored:');
+      channel.appendLine('');
+    }
+    const project = require('../project');
+    let count = 0;
+    const timelines = new Map(project.currentTimelineLines());
+    for (const [resPath, lines] of extraTimelines) { timelines.set(resPath, lines); }
+    for (const [identifier, lines] of timelines) {
+      for (const hit of findDeadBranches(lines, { ignoreDynamic: true })) {
+        count++;
+        channel.appendLine(`${identifier}:${hit.line + 1}  ${hit.message}`);
+        for (const source of hit.proof.slice(0, 12)) { channel.appendLine(`    {${source.path}} = ${source.value}  (${source.where})`); }
+      }
+    }
+    const anyReasons = new Map();
+    for (const info of model.variables.values()) { if (info.any) { const key = info.any.replace(/:\d+ /, ' '); anyReasons.set(key, (anyReasons.get(key) || 0) + 1); } }
+    channel.appendLine('');
+    channel.appendLine(`${count} dead branch(es). ${[...model.variables.values()].filter(info => info.any).length} of ${model.variables.size} variables can hold anything; the most common reasons:`);
+    for (const [reason, n] of [...anyReasons].sort((a, b) => b[1] - a[1]).slice(0, 15)) { channel.appendLine(`    ${n} x ${reason}`); }
+  } finally {
+    reportRunning = false;
+    if (!isEnabled()) { fileIndex.clear(); extraTimelines.clear(); indexReady = false; } // the check is off: nothing kept
+  }
+}
+
+/** @type {vscode.OutputChannel | null} */
+let channelInstance = null;
+const deadBranchChannel = () => (channelInstance = channelInstance || vscode.window.createOutputChannel('DTL Reader: dead branches'));
+
+Object.assign(module.exports, {
+  literalValue,
+  parseCondition,
+  evaluate,
+  collectChains,
+  findDeadBranches,
+  findDeadBranchDiagnostics,
+  refreshDeadBranchSources,
+  onSourceChanged,
+  showDeadBranchReport,
+  variableModel,
+  indexFile,
+  isEnabled,
+});

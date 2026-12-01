@@ -37,11 +37,11 @@ const syntax = require('../timeline/syntax');
 
 /** Tags the reader itself knows, whatever the addons declare. */
 const BUILT_IN_TAGS = {
-  not_dead: { doc: 'DTL Reader: the `if` / `elif` below is never reported as dead (`deadBranch`), for a value the reader can\'t see being written.', above: ['if'], args: [{ name: 'reason', role: 'string', rest: true, optional: true }] },
+  not_dead: { doc: 'DTL Reader: the `if` / `elif` / choice below (and its chain) is never reported as dead (`deadBranch`), for a value the reader can\'t see being written.', above: ['if', 'elif', 'else', 'choice'], args: [{ name: 'reason', role: 'string', rest: true, optional: true }] },
 };
 
 /** Godot's capitalize() for a label name ("after_chase" -> "After Chase"), as the story map's tag tool fills a name. */
-const capitalize = name => name.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().split(/\s+/).map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
+const capitalize = name => name.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])/g, '$1 $2').trim().split(/\s+/).map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
 
 /** A tag word, as the story map's tool makes one: capitals, digits, single "_" (StoryTrTagTool.tag_word). */
 const tagWord = text => (text.toUpperCase().replace(/[^A-Z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'X');
@@ -89,7 +89,7 @@ const asList = value => (Array.isArray(value) ? value.map(String) : typeof value
  * @returns {{name: string, nameStart: number, argsText: string, argsStart: number, indent: number} | null}
  */
 function parseTagLine(text) {
-  const match = /^(\s*)##[ \t]?@([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(text);
+  const match = /^(\s*)##\s*@([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(text);
   if (!match || /^\s*###/.test(text)) { return null; }
   const nameStart = text.indexOf('@', match[1].length) + 1;
   const rest = match[3];
@@ -147,12 +147,14 @@ function parseArguments(definition, argsText, argsStart) {
  * What a line is, for a tag's `above` rule.
  *
  * @param {string} text
- * @returns {'label' | 'if' | 'choice' | 'event' | 'text'}
+ * @returns {'label' | 'if' | 'elif' | 'else' | 'choice' | 'event' | 'text'}
  */
 function lineKind(text) {
   const stripped = text.trim();
   if (/^label\s/.test(stripped)) { return 'label'; }
-  if (/^(?:if|elif)\s|^else\b/.test(stripped)) { return 'if'; }
+  if (/^if\s/.test(stripped)) { return 'if'; }
+  if (/^elif\s/.test(stripped)) { return 'elif'; }
+  if (/^else\b/.test(stripped)) { return 'else'; }
   if (/^-\s/.test(stripped)) { return 'choice'; }
   if (syntax.isPlayerFacingTextLine && syntax.isPlayerFacingTextLine(text)) { return 'text'; }
   return 'event';
@@ -170,6 +172,15 @@ const indentOf = text => (text.match(/^\s*/)[0]).replace(/\t/g, '    ').length;
  * @returns {number}
  */
 function attachedLine(lines, line) {
+  // Right after an if / elif / else header, indented deeper, before any other
+  // line of its block: it documents that branch (dtl_parser.gd inner_doc).
+  for (let above = line - 1; above >= 0; above--) {
+    const text = lines[above].trim();
+    if (text === '') { break; }
+    if (text.startsWith('#')) { continue; }
+    if (/^(?:if|elif)\s|^else\b/.test(text) && indentOf(lines[line]) > indentOf(lines[above])) { return above; }
+    break;
+  }
   for (let next = line + 1; next < lines.length; next++) {
     const text = lines[next].trim();
     if (text === '') { return -1; }
@@ -196,7 +207,7 @@ function scopeEnd(lines, line) {
     if (text.trim() === '') { continue; }
     if (kind === 'label') {
       if (/^\s*label\s/.test(text) && indentOf(text) <= indent) { break; }
-    } else if (kind === 'if' || kind === 'choice') {
+    } else if (kind === 'if' || kind === 'elif' || kind === 'else' || kind === 'choice') {
       if (indentOf(text) <= indent && !text.trim().startsWith('#')) { break; }
     } else {
       break;
@@ -235,7 +246,7 @@ function scanTimeline(lines) {
     const nameEnd = tag.nameStart + tag.name.length;
 
     // ---- an end tag
-    if (ends.has(tag.name) && !definitions.has(tag.name)) {
+    if (ends.has(tag.name) && (!definitions.has(tag.name) || open.some(block => block.name === ends.get(tag.name)))) {
       const opener = ends.get(tag.name);
       const index = open.map(block => block.name).lastIndexOf(opener);
       tags.push({ line, name: tag.name, nameStart: tag.nameStart, args: [], definition: null, isEnd: true });
@@ -283,12 +294,11 @@ function scanTimeline(lines) {
     if (typeof definition.block === 'string') {
       const unclosed = definition.unclosed || 'error';
       if (unclosed === 'until_next') {
-        // The previous one of its kind at this indentation ends just above.
-        for (let index = open.length - 1; index >= 0; index--) {
-          if (open[index].name === tag.name && open[index].indent >= tag.indent) {
-            for (const inner of open.splice(index)) { if (inner.name === tag.name && inner.indent === tag.indent) { inner.endLine = line - 1; } else { closeUnclosed(inner, line - 1, lines, problem); } }
-            break;
-          }
+        // The previous one of its kind at this indentation (or deeper) ends just
+        // above, with everything opened inside it.
+        const index = open.findIndex(block => block.name === tag.name && block.indent >= tag.indent);
+        if (index !== -1) {
+          for (const inner of open.splice(index)) { if (inner.name === tag.name && inner.indent >= tag.indent) { inner.endLine = line - 1; } else { closeUnclosed(inner, line - 1, lines, problem); } }
         }
       }
       const block = { name: tag.name, definition, line, indent: tag.indent, nameStart: tag.nameStart, args, endLine: -1, closeLine: -1, target };
@@ -336,7 +346,7 @@ function closeUnclosed(block, lastLine, lines, problem) {
  * @returns {{kind: string, definition: object, tag: string, tagStart: number, hints: {id: string, start: number, end: number}[], problems: {message: string, start: number, end: number}[]} | null}
  */
 function parseTranslationLine(text) {
-  const match = /^(\s*)##[ \t]?([^\s@#][^\s]*)(.*)$/.exec(text);
+  const match = /^(\s*)##\s*([^\s@#][^\s]*)(.*)$/.exec(text);
   if (!match || /^\s*###/.test(text)) { return null; }
   for (const [kind, definition] of translationDefinitions()) {
     let pattern;
@@ -484,7 +494,7 @@ function findTranslationDiagnostics(document, lines, scan, diagnostics, problems
     const target = attachedLine(lines, found.line);
     const kind = target === -1 ? null : lineKind(lines[target]);
     if (above.length > 0 && !above.includes('any') && !above.includes(kind)) {
-      push('translationTag', found.line, found.tagStart, end, `${found.tag} must be in the comment block just above a ${above.join(' / ')} line: the ${found.kind} tool reads it there only.`);
+      push('translationTagPlacement', found.line, found.tagStart, end, `${found.tag} must be in the comment block just above a ${above.join(' / ')} line: the ${found.kind} tool reads it there only.`);
     } else if (target !== -1) {
       if (tagged.has(target)) { push('translationTag', found.line, found.tagStart, end, `The ${lines[target].trim().split(/\s+/)[0]} below already has a ${found.kind} tag above it: only the nearest one is read.`); }
       tagged.add(target);
@@ -595,31 +605,34 @@ function commentTagRoleRanges(lines) {
  */
 function provideFoldingRanges(document) {
   const lines = syntax.documentLines(document);
-  const ranges = [];
-  for (let line = 0; line < lines.length; line++) {
-    if (lines[line].trim() === '') { continue; }
-    const indent = indentOf(lines[line]);
-    let last = line;
-    for (let next = line + 1; next < lines.length; next++) {
-      if (lines[next].trim() === '') { continue; }
-      if (indentOf(lines[next]) <= indent) { break; }
-      last = next;
-    }
-    if (last > line) { ranges.push(new vscode.FoldingRange(line, last)); }
+  const tabSize = Number(vscode.workspace.getConfiguration('editor', document.uri).get('tabSize', 4)) || 4;
+  const width = text => (text.match(/^\s*/)[0]).replace(/\t/g, ' '.repeat(tabSize)).length;
+  // VS Code keeps one range per start line: the blocks first, then the label
+  // sections, then the indentation folds VS Code would make itself.
+  const byStart = new Map();
+  const add = (start, end, kind) => { if (end > start && !byStart.has(start)) { byStart.set(start, new vscode.FoldingRange(start, end, kind)); } };
+  for (const block of scanTimeline(lines).blocks) {
+    if ((block.definition.show || {}).fold === false) { continue; }
+    add(block.line, block.endLine, vscode.FoldingRangeKind.Region);
   }
-  // A label's section folds from the label to the line before the next label.
   for (let line = 0; line < lines.length; line++) {
     if (!/^\s*label\s/.test(lines[line])) { continue; }
     let last = line;
     for (let next = line + 1; next < lines.length && !/^\s*label\s/.test(lines[next]); next++) { if (lines[next].trim() !== '') { last = next; } }
-    if (last > line) { ranges.push(new vscode.FoldingRange(line, last, vscode.FoldingRangeKind.Region)); }
+    add(line, last, vscode.FoldingRangeKind.Region);
   }
-  for (const block of scanTimeline(lines).blocks) {
-    const show = block.definition.show || {};
-    if (show.fold === false || block.endLine <= block.line) { continue; }
-    ranges.push(new vscode.FoldingRange(block.line, block.endLine, vscode.FoldingRangeKind.Region));
+  for (let line = 0; line < lines.length; line++) {
+    if (lines[line].trim() === '') { continue; }
+    const indent = width(lines[line]);
+    let last = line;
+    for (let next = line + 1; next < lines.length; next++) {
+      if (lines[next].trim() === '') { continue; }
+      if (width(lines[next]) <= indent) { break; }
+      last = next;
+    }
+    add(line, last);
   }
-  return ranges;
+  return [...byStart.values()].sort((a, b) => a.start - b.start);
 }
 
 /** Decoration types by look (background / side bars / faded / end labels). @type {Map<string, vscode.TextEditorDecorationType>} */
@@ -637,10 +650,9 @@ const MAX_BARS = 4;
  * @param {string} name
  * @returns {string}
  */
-function paletteColor(name) {
-  const names = [...tagDefinitions().keys()].filter(tag => typeof tagDefinitions().get(tag).block === 'string');
-  const index = names.indexOf(name);
-  return BAR_PALETTE[(index === -1 ? names.length : index) % BAR_PALETTE.length];
+function paletteColor(name, blockNames = [...tagDefinitions()].filter(([, definition]) => typeof definition.block === 'string').map(([tag]) => tag)) {
+  const index = blockNames.indexOf(name);
+  return BAR_PALETTE[(index === -1 ? blockNames.length : index) % BAR_PALETTE.length];
 }
 
 /** The tag colour of the active theme, cached until the theme or the colour settings change. @type {string | null} */
@@ -702,13 +714,16 @@ function tagColor() {
  * @param {object} block
  * @returns {{background: string, bar: string, faded: boolean}}
  */
-function lookOf(block) {
-  const settings = (vscode.workspace.getConfiguration('dtlReader').get('commentTags', {}) || {})[block.name] || {};
+function lookOf(block, cache = null) {
+  if (cache && cache.has(block.name)) { return cache.get(block.name); }
+  const config = vscode.workspace.getConfiguration('dtlReader');
+  const settings = (config.get('commentTags', {}) || {})[block.name] || {};
   const show = { ...(block.definition.show || {}), ...settings };
   const color = value => (typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : '');
-  const barsOn = vscode.workspace.getConfiguration('dtlReader').get('blockBars', true) !== false;
-  // bar: the tag's own colour (used when blocks are nested); alone, a bar takes the tag colour.
-  return { background: color(show.background), bar: barsOn && show.bar !== false ? color(show.gutter) || paletteColor(block.name) : '', faded: show.faded === true };
+  const barsOn = config.get('blockBars', true) !== false;
+  const look = { background: color(show.background), bar: barsOn && show.bar !== false ? color(show.gutter) || paletteColor(block.name) : '', faded: show.faded === true };
+  if (cache) { cache.set(block.name, look); }
+  return look;
 }
 
 /**
@@ -722,13 +737,21 @@ function lookOf(block) {
 function blockBarsByLine(blocks, lineCount) {
   const out = Array.from({ length: lineCount }, () => []);
   const ordered = [...blocks].sort((a, b) => a.line - b.line || b.endLine - a.endLine);
-  const shown = ordered.filter(block => lookOf(block).bar);
+  const looks = new Map();
+  const shown = ordered.filter(block => lookOf(block, looks).bar);
   // A block inside another, or holding one, shows its tag's own colour (one per
   // tag, to tell them apart); a block alone shows the theme's tag colour.
-  const nested = block => shown.some(other => other !== block && other.line <= block.endLine && block.line <= other.endLine);
+  const nested = new Set();
+  const active = [];
   for (const block of shown) {
-    const look = lookOf(block);
-    look.bar = nested(block) ? look.bar : tagColor();
+    while (active.length > 0 && active[active.length - 1].endLine < block.line) { active.pop(); }
+    if (active.length > 0) { nested.add(block); active.forEach(outer => nested.add(outer)); }
+    active.push(block);
+  }
+  const alone = tagColor();
+  for (const block of shown) {
+    const look = { ...lookOf(block, looks) };
+    look.bar = nested.has(block) ? look.bar : alone;
     const end = Math.max(block.line, Math.min(block.endLine, lineCount - 1));
     for (let line = block.line; line <= end; line++) {
       const at = block.line === end ? 'single' : line === block.line ? 'start' : line === end ? 'end' : 'middle';
@@ -774,11 +797,12 @@ function updateBlockDecorations(editor) {
     if (!byKey.has(key)) { byKey.set(key, { options, items: [] }); }
     byKey.get(key).items.push(item);
   };
+  const looks = new Map();
   for (const block of blocks) {
-    const look = lookOf(block);
+    const look = lookOf(block, looks);
     const range = new vscode.Range(block.line, 0, Math.max(block.line, block.endLine), Number.MAX_SAFE_INTEGER);
     if (look.background) { add(`bg:${look.background}`, { backgroundColor: look.background, isWholeLine: true }, range); }
-    if (look.faded) { add('faded', { opacity: '0.55' }, new vscode.Range(block.line + 1, 0, Math.max(block.line + 1, block.endLine), Number.MAX_SAFE_INTEGER)); }
+    if (look.faded && block.endLine > block.line) { add('faded', { opacity: '0.55' }, new vscode.Range(block.line + 1, 0, block.endLine, Number.MAX_SAFE_INTEGER)); }
     if (block.closeLine !== -1) {
       const name = `@${block.name}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
       add('endLabel', { after: { color: new vscode.ThemeColor('editorCodeLens.foreground'), fontStyle: 'italic', margin: '0 0 0 2em' } },
@@ -796,6 +820,19 @@ function updateBlockDecorations(editor) {
     if (!decorationTypes.has(key)) { decorationTypes.set(key, vscode.window.createTextEditorDecorationType(options)); }
     editor.setDecorations(decorationTypes.get(key), items);
   }
+}
+
+/** Pending redraws while typing, by editor. @type {Map<vscode.TextEditor, NodeJS.Timeout>} */
+const pendingRedraws = new Map();
+
+/**
+ * Redraw an editor's blocks a moment after the typing stops.
+ *
+ * @param {vscode.TextEditor} editor
+ */
+function scheduleBlockDecorations(editor) {
+  clearTimeout(pendingRedraws.get(editor));
+  pendingRedraws.set(editor, setTimeout(() => { pendingRedraws.delete(editor); updateBlockDecorations(editor); }, 150));
 }
 
 /** Forget the decoration types (the settings changed). */
@@ -893,7 +930,7 @@ function provideCommentTagHover(document, position) {
  */
 function provideCommentTagCompletions(document, position) {
   const before = document.lineAt(position.line).text.slice(0, position.character);
-  const nameMatch = /^\s*##[ \t]?@([A-Za-z0-9_]*)$/.exec(before);
+  const nameMatch = /^\s*##\s*@([A-Za-z0-9_]*)$/.exec(before);
   if (nameMatch) {
     const lines = syntax.documentLines(document).slice(0, position.line);
     const open = scanTimeline(lines).blocks.filter(block => block.endLine >= position.line - 1 && block.closeLine === -1 && (block.definition.unclosed || 'error') !== 'attached');
@@ -953,13 +990,12 @@ function provideCommentTagCompletions(document, position) {
  * @returns {string}
  */
 function newTranslationTag(definition, lineText, document, taken) {
-  const label = /^\s*label\s+([^\s(]+)\s*(?:\(([^)]*)\))?/.exec(lineText) || [];
-  const name = label[1] || lineText.trim().split(/\s+/).slice(0, 3).join(' ');
-  const display = (label[2] || '').trim();
+  const { name: labelName, display } = labelParts(lineText);
+  const name = labelName || lineText.trim().split(/\s+/).slice(0, 3).join(' ');
   const timeline = tagWord(document.uri.path.split('/').pop().replace(/\.[^.]*$/, ''));
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const random = () => Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  const pattern = String(display ? definition.new || 'TL_{TIMELINE}_{DISPLAY}' : definition.new_without_display || definition.new || 'TL_{TIMELINE}_{RANDOM}');
+  const pattern = String(display ? definition.new || 'TL_{TIMELINE}_{NAME}' : definition.new_without_display || definition.new || 'TL_{TIMELINE}_{RANDOM}');
   const base = pattern.replace(/\{TIMELINE\}/g, timeline).replace(/\{DISPLAY\}/g, tagWord(display || name)).replace(/\{NAME\}/g, tagWord(name)).replace(/\{RANDOM\}/g, random());
   let tag = base;
   for (let n = 2; taken.has(tag); n++) { tag = `${base}_${n}`; }
@@ -982,7 +1018,7 @@ function translationTagFixes(document, diagnostic) {
     for (const [kind, definition] of definitions) {
       const above = asList(definition.above);
       if (!above.includes(lineKind(lines[diagnostic.range.start.line]))) { continue; }
-      const taken = new Set(projectTranslationTags().keys());
+      const taken = new Set([...projectTranslationTags().keys(), ...sheetKeys(kind)]);
       const one = new vscode.WorkspaceEdit();
       const line = diagnostic.range.start.line;
       const indent = lines[line].match(/^\s*/)[0];
@@ -998,7 +1034,7 @@ function translationTagFixes(document, diagnostic) {
 
       const all = new vscode.WorkspaceEdit();
       const added = [];
-      const allTaken = new Set(projectTranslationTags().keys());
+      const allTaken = new Set([...projectTranslationTags().keys(), ...sheetKeys(kind)]);
       for (let other = 0; other < lines.length; other++) {
         if (!above.includes(lineKind(lines[other])) || lines[other].trim().startsWith('#') || hasTranslationTagAbove(lines, other, kind)) { continue; }
         const otherTag = newTranslationTag(definition, lines[other], document, allTaken);
@@ -1030,9 +1066,31 @@ function translationTagFixes(document, diagnostic) {
 
 /** The name a tag's "display" key is filled with: a label's display name, else its name capitalized. */
 function nameOfLine(text) {
-  const label = /^\s*label\s+([^\s(]+)\s*(?:\(([^)]*)\))?/.exec(text);
-  if (!label) { return ''; }
-  return (label[2] || '').trim() || capitalize(label[1]);
+  const { name, display } = labelParts(text);
+  return name ? display || capitalize(name) : '';
+}
+
+/**
+ * A label line's name and display name, as the story map reads them
+ * (StoryTrTagTool.labels_of): the display name is between the first "(" and
+ * a ")" ending the line; a trailing #id: is ignored.
+ *
+ * @param {string} text
+ * @returns {{name: string, display: string}}
+ */
+function labelParts(text) {
+  const stripped = text.trim().replace(/\s+#id:\S+\s*$/, '').trim();
+  if (!/^label\s/.test(stripped)) { return { name: '', display: '' }; }
+  const rest = stripped.slice(6).trim();
+  const paren = rest.indexOf('(');
+  const display = paren !== -1 && rest.endsWith(')') ? rest.slice(paren + 1, -1).trim() : '';
+  return { name: rest.split(' ')[0].split('(')[0], display };
+}
+
+/** The keys already in a translation kind's sheet (taken as tag names too, like the tool does). */
+function sheetKeys(kind) {
+  const sheet = sheets.get(sheetPaths.get(kind));
+  return sheet ? [...sheet.keys.keys()] : [];
 }
 
 /**
@@ -1053,7 +1111,18 @@ async function addTranslationKeys(kind, entries) {
   let text = '';
   try { text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8'); } catch (error) { text = ''; }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const rows = text ? parseCsv(text).filter(row => row.length > 1 || row[0] !== '') : [['keys', 'en']];
+  let header = ['keys', 'en'];
+  if (!text) {
+    const folder = sheetPath.slice(0, sheetPath.lastIndexOf('/') + 1);
+    const other = state.cachedResourcePaths.find(resPath => resPath.startsWith(folder) && resPath !== sheetPath && /\.csv$/i.test(resPath) && !resPath.slice(folder.length).includes('/'));
+    if (other) {
+      try {
+        const first = parseCsv(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(other))).toString('utf8'))[0];
+        if (first && first.length > 1) { header = first; }
+      } catch (error) { /* the default header */ }
+    }
+  }
+  const rows = text ? parseCsv(text).filter(row => row.length > 1 || row[0] !== '') : [header];
   const width = rows[0].length;
   const existing = new Set(rows.slice(1).map(row => row[0]));
   let added = 0;
@@ -1085,6 +1154,7 @@ Object.assign(module.exports, {
   findCommentTagDiagnostics,
   provideFoldingRanges,
   updateBlockDecorations,
+  scheduleBlockDecorations,
   resetBlockDecorations,
   blockBarsByLine,
   tagColor,

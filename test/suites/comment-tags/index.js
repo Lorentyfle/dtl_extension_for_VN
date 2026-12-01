@@ -75,14 +75,30 @@ exports.run = suite(async () => {
   const diagnostic = vscode.languages.getDiagnostics(uri).find(d => d.code === 'translationTagMissing');
   const actions = (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uri, diagnostic.range)) || [];
   const fix = actions.find(action => action.title.startsWith('Add the story_map translation tag'));
-  check('quick fix offered: Add the story_map translation tag TL_TAGS_THE_FINAL', !!fix && fix.title.includes('TL_TAGS_THE_FINAL'), actions.map(action => action.title));
+  check('quick fix offered: Add the story_map translation tag TL_TAGS_FINAL', !!fix && fix.title.includes('TL_TAGS_FINAL'), actions.map(action => action.title));
   if (fix) {
     await vscode.workspace.applyEdit(fix.edit);
     await vscode.commands.executeCommand(fix.command.command, ...fix.command.arguments);
     await sleep(500);
     const text = (await vscode.workspace.openTextDocument(uri)).lineAt(22).text;
-    check('the tag line is added above the label', text === '## TL_TAGS_THE_FINAL', text);
+    check('the tag line is added above the label, named from the label\'s name like the story map\'s tool', text === '## TL_TAGS_FINAL', text);
     const sheet = fs.readFileSync(at('translations', 'story_timelines.csv').fsPath, 'utf8');
-    check('the keys are added to the sheet, the name filled from the display name', sheet.includes('TL_TAGS_THE_FINAL,The Final,') && sheet.includes('d_TL_TAGS_THE_FINAL,,') && sheet.includes('TL_TAGS_START,The Start,Le début'), sheet);
+    check('the keys are added to the sheet, the name filled from the display name', sheet.includes('TL_TAGS_FINAL,The Final,') && sheet.includes('d_TL_TAGS_FINAL,,') && sheet.includes('TL_TAGS_START,The Start,Le début'), sheet);
   }
+
+  // ---- the review's cases
+  const review = at('timelines', 'review.dtl');
+  await open(review);
+  await waitFor(() => vscode.languages.getDiagnostics(review).some(d => d.code === 'commentTagPlacement'));
+  await sleep(500);
+  const reviewDiagnostics = vscode.languages.getDiagnostics(review).map(d => ({ code: d.code, line: d.range.start.line, message: d.message }));
+  const placement = [...new Set(reviewDiagnostics.filter(d => d.code === 'commentTagPlacement').map(d => d.line))].sort((a, b) => a - b);
+  check('placement: a hint right after an if header is fine; above an elif it is not; "##  @minor" is read (10, 13)', JSON.stringify(placement) === JSON.stringify([10, 13]), reviewDiagnostics);
+  check('a tag that is its own end toggles: no "never closed"', !reviewDiagnostics.some(d => d.code === 'commentTagBlock'), reviewDiagnostics);
+  const reviewLines = (await vscode.workspace.openTextDocument(review)).getText().split(/\r?\n/);
+  const reviewBlocks = commentTags.scanTimeline(reviewLines).blocks.map(block => `${block.name}@${block.line}-${block.endLine}`);
+  check('sibling regions: a 0-4, b 2-4 inside it, c 5-end; the toggle 15-17', reviewBlocks.includes('region@0-4') && reviewBlocks.includes('region@2-4') && reviewBlocks.some(block => block.startsWith('region@5-')) && reviewBlocks.includes('toggle@15-17'), reviewBlocks);
+  const reviewFolds = (await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', review)) || [];
+  check('a label section folds even when its first line is indented (18-20)', reviewFolds.some(fold => fold.start === 18 && fold.end === 20), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
+  check('capitalize splits digits like Godot (chapter3 -> Chapter 3)', commentTags.capitalize('chapter3_road') === 'Chapter 3 Road', commentTags.capitalize('chapter3_road'));
 });

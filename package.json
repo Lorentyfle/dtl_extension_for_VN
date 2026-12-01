@@ -334,6 +334,10 @@
       {
         "command": "dtlReader.addTranslationKeys",
         "title": "DTL Reader: Add translation tag keys to the sheet"
+      },
+      {
+        "command": "dtlReader.deadBranchReport",
+        "title": "DTL Reader: Dead branch report"
       }
     ],
     "menus": {
@@ -1384,7 +1388,7 @@
               "off"
             ],
             "default": "error",
-            "description": "A translation tag (an addon's \"translation_tags\", such as the story map's `## TL_KEY @hint(ID)`) used twice in the project, not above the line it names, or with a bad sub-tag.",
+            "description": "A translation tag (an addon's \"translation_tags\", such as the story map's `## TL_KEY @hint(ID)`) used twice in the project, or with a bad sub-tag.",
             "order": 72
           },
           "dtlReader.diagnostics.translationTagSheet": {
@@ -1424,6 +1428,32 @@
             "default": true,
             "markdownDescription": "Show a thin bar in the gutter beside each block tag's block (`## @machine` ... `## @end_machine`), one per nesting level, with a tick where a block starts and ends.",
             "order": 88
+          },
+          "dtlReader.diagnostics.deadBranch": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "off",
+            "markdownDescription": "An `if` / `elif` / `else` / choice that can never run because of the values its variables can have, counted over every write of the whole project (timelines, scripts, scenes, resources, mods). Anything the reader doesn't fully understand makes a variable \"anything possible\", and it is never flagged. Each hit lists its proof. **Off by default:** run *DTL Reader: Dead branch report* and judge its hits first. `## @not_dead` above a line silences it.",
+            "order": 75
+          },
+          "dtlReader.diagnostics.translationTagPlacement": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A translation tag not just above the line its kind names (a label, for the story map): its tool doesn't read it there.",
+            "order": 72
           }
         }
       },

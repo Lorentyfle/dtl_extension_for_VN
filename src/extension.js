@@ -261,8 +261,21 @@ function activate(context) {
     vscode.commands.registerCommand('dtlReader.addTranslationKeys', commentTags.addTranslationKeys),
     vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
     vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),
-    vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'dtl') { vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentTags.updateBlockDecorations); } }),
+    vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'dtl') { vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentTags.scheduleBlockDecorations); } }),
     vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+  );
+  // 2.6.0 (M7): deadBranch - the writes of scripts, scenes, resources and unlisted timelines.
+  const deadBranch = require('./diagnostics/dead-branch');
+  const writeWatcher = vscode.workspace.createFileSystemWatcher('**/*.{gd,tscn,tres,json,cfg,dtl}');
+  writeWatcher.onDidChange(uri => deadBranch.onSourceChanged(uri, false));
+  writeWatcher.onDidCreate(uri => deadBranch.onSourceChanged(uri, false));
+  writeWatcher.onDidDelete(uri => deadBranch.onSourceChanged(uri, true));
+  context.subscriptions.push(
+    writeWatcher,
+    vscode.commands.registerCommand('dtlReader.deadBranchReport', deadBranch.showDeadBranchReport),
+    vscode.workspace.onDidChangeConfiguration(async event => {
+      if (event.affectsConfiguration('dtlReader.diagnostics.deadBranch')) { await deadBranch.refreshDeadBranchSources(); problems.refreshAllDiagnostics(); }
+    })
   );
   const sheetWatcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
   const refreshSheets = async () => { await commentTags.refreshTranslationSheets(); problems.refreshAllDiagnostics(); };

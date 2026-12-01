@@ -89,6 +89,8 @@ const addonRoles = new Map();
 const commentTags = new Map();
 /** Translation tag kinds declared by addons (features/comment-tags.js): kind -> description. @type {Map<string, object>} */
 const translationTags = new Map();
+/** The addons' "deadbranch" settings (diagnostics/dead-branch.js). @type {{external: string[], ignoreWriters: string[], source: string}[]} */
+const deadBranchSettings = [];
 /** The dtl_syntax.json files read, for the docs. @type {string[]} */
 let syntaxFiles = [];
 
@@ -147,6 +149,7 @@ async function refreshAddonSyntax() {
   addonRoles.clear();
   commentTags.clear();
   translationTags.clear();
+  deadBranchSettings.length = 0;
   dialogicLines.customLineClaims.length = 0;
   syntaxFiles = [];
 
@@ -190,6 +193,10 @@ async function refreshAddonSyntax() {
       }
       for (const [kind, description] of Object.entries(isPlainObject(parsed.translation_tags) ? parsed.translation_tags : {})) {
         if (isPlainObject(description) && typeof description.word === 'string') { translationTags.set(kind, { ...description, source: resPath }); }
+      }
+      if (isPlainObject(parsed.deadbranch)) {
+        const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
+        deadBranchSettings.push({ external: strings(parsed.deadbranch.external), ignoreWriters: strings(parsed.deadbranch.ignore_writers), source: resPath });
       }
     }
   }
@@ -699,6 +706,7 @@ Object.assign(module.exports, {
   addonRoles,
   commentTags,
   translationTags,
+  deadBranchSettings,
   syntaxFiles: () => syntaxFiles,
   parseLineSyntax,
   parseLineEvent,
