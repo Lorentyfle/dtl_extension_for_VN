@@ -212,7 +212,24 @@ function provideTimelineCompletions(document, position, token, context) {
   // unsupported, the way the generic "[wait ...]"-style bracket
   // commands already are below.
   // =========================================================================
-  const trailingOptionsMatch = beforeCursor.match(/^\s*(join|update|leave)\b[^[]*\[([^\]]*)$/);
+  // A choice's options, in the [...] after its | (Modules/Choice/event_choice.gd:109-116).
+  const choiceOptionsMatch = beforeCursor.match(/^\s*-\s.*?(?<!\\)\|.*\[([^\]]*)$/);
+  if (choiceOptionsMatch && !/^\s*if\b/.test(choiceOptionsMatch[1])) {
+    const optionsText = choiceOptionsMatch[1];
+    const currentToken = completionItems.getCurrentBracketToken(optionsText);
+    if (!currentToken.includes('=')) {
+      const used = new Set(optionsText.match(/[A-Za-z_][A-Za-z0-9_]*(?==)/g) || []);
+      for (const [name, doc] of Object.entries(events.DTL_CHOICE_OPTIONS)) {
+        if (!used.has(name) && name.startsWith(currentToken.toLowerCase())) { items.push(completionItems.createAttributeCompletion(name, doc)); }
+      }
+    } else {
+      const name = currentToken.slice(0, currentToken.indexOf('='));
+      const typed = currentToken.slice(currentToken.indexOf('=') + 1);
+      for (const value of events.DTL_CHOICE_OPTION_VALUES[name] || []) { items.push(completionItems.createValueCompletion(value, typed.startsWith('"'), 'choice option')); }
+    }
+    return items;
+  }
+  const trailingOptionsMatch = beforeCursor.match(/^\s*(join|update|leave|audio)\b[^[]*\[([^\]]*)$/);
   if (trailingOptionsMatch) {
     const commandEntry = events.DTL_ENTRIES.find(
       entry => entry.name === trailingOptionsMatch[1] && entry.type === 'command'

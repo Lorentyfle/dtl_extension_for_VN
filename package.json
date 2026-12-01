@@ -2,7 +2,7 @@
   "name": "dtl-reader",
   "displayName": "DTL Reader",
   "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, translation tools and Play in Godot.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "publisher": "lorentyfle",
   "license": "MIT",
   "icon": "./icons/favicon.png",
@@ -894,6 +894,206 @@
             "default": "warning",
             "description": "With translations on, a glossary entry without a translation id (or a glossary without one): Dialogic never translates it.",
             "order": 57
+          },
+          "dtlReader.diagnostics.badExpression": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An expression in a text's {...} that fails in the game (shown as <NOT FOUND>): a syntax error, an unknown name, a bool or a text in arithmetic (1 + a bool), braces nested more than one level.",
+            "order": 58
+          },
+          "dtlReader.diagnostics.badCondition": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "An if / elif / choice [if] condition that fails in the game and counts as false: a single =, a missing and / or, an unknown name (a variable without braces), a bool in arithmetic...",
+            "order": 59
+          },
+          "dtlReader.diagnostics.badSet": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A set that sets nothing in the game: == instead of =, no value, an unquoted text (read as an expression), += on a bool, += on a text with anything but a text in quotes...",
+            "order": 60
+          },
+          "dtlReader.diagnostics.emptyCondition": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "An if / elif / [if] with no condition: Dialogic treats it as true.",
+            "order": 61
+          },
+          "dtlReader.diagnostics.singleValueRange": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "hint",
+            "description": "range(a, b) giving a single value (the end isn't included): almost always a typo.",
+            "order": 62
+          },
+          "dtlReader.diagnostics.unknownDoCall": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "do on an autoload function that doesn't exist (or on something that isn't an autoload).",
+            "order": 63
+          },
+          "dtlReader.diagnostics.textInputVariable": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "[text_input var=\"...\"] naming a variable project.godot doesn't declare: Dialogic refuses to set it.",
+            "order": 64
+          },
+          "dtlReader.diagnostics.unknownAnimation": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A join / update / leave animation (or fade) the project's Dialogic doesn't have: Dialogic prints an error and plays none. Read from the project's animation scripts; not checked when there are none to read.",
+            "order": 65
+          },
+          "dtlReader.diagnostics.unknownStyle": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "[style name=\"...\"] naming a style the project doesn't list (project.godot dialogic/layout/style_list).",
+            "order": 66
+          },
+          "dtlReader.diagnostics.missingPath": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A res:// file named on an event line that doesn't exist in the project.",
+            "order": 67
           },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",

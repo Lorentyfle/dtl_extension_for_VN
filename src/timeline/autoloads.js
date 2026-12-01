@@ -47,7 +47,10 @@ function locateAutoloadReferenceAtPosition(document, position) {
     const [, globalName, memberName, subName] = match;
     const symbols = state.cachedAutoloadSymbols.get(globalName);
     if (!symbols) { continue; }
-    if (!isExpressionLine && !variables.isInsideVariableBlock(line, match.index)) { continue; }
+    // A choice's condition only counts up to its "]": the line up to this
+    // reference must still be inside it (not the choice's text or alt_text).
+    const inExpression = isExpressionLine || expressions.isGlobalScriptExpressionLine(line.slice(0, match.index));
+    if (!inExpression && !variables.isInsideVariableBlock(line, match.index)) { continue; }
 
     const globalStart = match.index;
     const memberStart = globalStart + globalName.length + 1;
@@ -84,7 +87,7 @@ function findAutoloadReferenceAtPosition(document, position) {
   }
   const enumInfo = symbols.enums.get(memberName);
   const valueInfo = enumInfo && enumInfo.values.find(value => value.name === subName);
-  return valueInfo ? { markdown: createEnumValueDocumentation(globalName, memberName, valueInfo), range } : null;
+  return valueInfo ? { markdown: createEnumValueDocumentation(globalName, memberName, valueInfo, enumInfo), range } : null;
 }
 
 // =============================================================================
@@ -152,6 +155,17 @@ function createAutoloadMemberDocumentation(globalName, memberName, symbols) {
   const markdown = new vscode.MarkdownString();
   markdown.appendCodeblock(formatAutoloadMemberSignature(globalName, memberName, member.kind, member.info), 'gdscript');
   markdown.appendMarkdown(member.info.doc || NO_GD_DOC_MESSAGE);
+  if (member.kind === 'enum' && member.info.aliasOf) {
+    markdown.appendMarkdown(`\n\n_An alias of the enum \`${member.info.aliasOf}\` (\`const ${memberName} = ${member.info.aliasOf}\`)._`);
+  }
+  // A variable holding an enum (`var current_vn_time: VnLibrary.TimeId`): the values it can take.
+  const held = member.kind === 'variable' ? expressions.enumOfVariable(`${globalName}.${memberName}`) : null;
+  if (held && held.info.values.length > 0) {
+    markdown.appendMarkdown(`\n\n**Holds a \`${held.autoload}.${held.enumName}\`:**\n\n`);
+    for (const value of held.info.values) {
+      markdown.appendMarkdown(`- \`${held.autoload}.${held.enumName}.${value.name}\` = \`${value.value}\`${value.doc ? ': ' + value.doc : ''}\n`);
+    }
+  }
   if (member.kind === 'enum' && member.info.values.length > 0) {
     markdown.appendMarkdown('\n\n**Values:**\n\n');
     for (const value of member.info.values) {
@@ -167,12 +181,19 @@ function createAutoloadMemberDocumentation(globalName, memberName, symbols) {
  * @param {string} globalName
  * @param {string} enumName
  * @param {GdEnumValueInfo} valueInfo
+ * @param {GdEnumInfo} [enumInfo] - its enum, whose doc says what the value is when it has none of its own
  * @returns {vscode.MarkdownString}
  */
-function createEnumValueDocumentation(globalName, enumName, valueInfo) {
+function createEnumValueDocumentation(globalName, enumName, valueInfo, enumInfo) {
   const markdown = new vscode.MarkdownString();
   markdown.appendCodeblock(`${globalName}.${enumName}.${valueInfo.name} = ${valueInfo.value}`, 'gdscript');
-  markdown.appendMarkdown(valueInfo.doc || NO_GD_DOC_MESSAGE);
+  if (valueInfo.doc) {
+    markdown.appendMarkdown(valueInfo.doc);
+  } else if (enumInfo && enumInfo.doc) {
+    markdown.appendMarkdown(`_A value of \`${globalName}.${enumName}\`:_ ${enumInfo.doc}`);
+  } else {
+    markdown.appendMarkdown(NO_GD_DOC_MESSAGE);
+  }
   return markdown;
 }
 

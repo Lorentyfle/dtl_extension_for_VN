@@ -24,7 +24,11 @@ const variables = require('../timeline/variables');
  *
  * @type {RegExp}
  */
-const EXPRESSION_START_PATTERN = /^\s*(?:(do|if|elif)\s+|set\s+\{[^}]*\}\s*[-+*/]?=\s*)/;
+// Also `set Autoload.variable = ` (Dialogic strips the braces of the target
+// either way) and a choice's condition `- Yes | [if ` (group 2; the "|" is
+// optional for Dialogic) - only while that condition's "]" isn't written
+// yet, so the choice's other options (else=, alt_text=) are reached after it.
+const EXPRESSION_START_PATTERN = /^\s*(?:(do|if|elif)\s+|set\s+(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_.]*)\s*[-+*/]?=\s*|(-)(?:[^|]*\|\s*|[^[|]*)\[\s*if\s+(?=[^\]]*$))/;
 
 /**
  * True when `text` - either what's been typed so far on a line, or a full
@@ -35,6 +39,24 @@ const EXPRESSION_START_PATTERN = /^\s*(?:(do|if|elif)\s+|set\s+\{[^}]*\}\s*[-+*/
  */
 function isGlobalScriptExpressionLine(text) {
   return EXPRESSION_START_PATTERN.test(text);
+}
+
+/**
+ * How many "(" are still open at the end of `text` (strings skipped).
+ *
+ * @param {string} text
+ * @returns {number}
+ */
+function parenthesisDepth(text) {
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') { i++; } else if (ch === quote) { quote = null; }
+    } else if (ch === '"' || ch === "'") { quote = ch; } else if (ch === '(') { depth++; } else if (ch === ')') { depth = Math.max(0, depth - 1); }
+  }
+  return depth;
 }
 
 /**
@@ -252,7 +274,13 @@ function createSetTargetSuggestions(beforeCursor, position) {
     }
     return items;
   }
-  if (/^\{[^}]*\}\s+$/.test(rest)) {
+  // `set VnManager.` (no braces): the autoload's variables.
+  const memberTarget = rest.match(/^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
+  if (memberTarget && state.cachedAutoloadSymbols.has(memberTarget[1])) {
+    const symbols = state.cachedAutoloadSymbols.get(memberTarget[1]);
+    return createAutoloadMemberSuggestions(memberTarget[1], { ...symbols, constants: new Map(), enums: new Map() }, (memberTarget[2] || '').toLowerCase(), { functions: false });
+  }
+  if (/^(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+)\s+$/.test(rest)) {
     return SET_OPERATORS.map(([operator, doc], index) => {
       const item = createOperatorItems([[operator, doc]], `0${index}`)[0];
       item.documentation = new vscode.MarkdownString(`${doc}\n\n\`set {variable} ${operator} value\``);
@@ -263,6 +291,63 @@ function createSetTargetSuggestions(beforeCursor, position) {
 }
 
 /**
+ * The enum an autoload variable holds, from its declared type
+ * (`var current_vn_time: VnLibrary.TimeId`, `var state: State`) or, without
+ * one, its default value (`var state := State.IDLE`) - as the autoload that
+ * declares the enum and the enum's name, for `Autoload.Enum.VALUE`.
+ *
+ * @param {string} path - "Autoload.variable"
+ * @returns {{autoload: string, enumName: string, info: object} | null}
+ */
+function enumOfVariable(path) {
+  const segments = path.split('.');
+  if (segments.length !== 2) { return null; }
+  const symbols = state.cachedAutoloadSymbols.get(segments[0]);
+  const variable = symbols && symbols.variables.get(segments[1]);
+  if (!variable) { return null; }
+  const find = reference => {
+    const parts = reference.split('.');
+    if (parts.length === 1 && symbols.enums.has(parts[0])) { return { autoload: segments[0], enumName: parts[0], info: symbols.enums.get(parts[0]) }; }
+    if (parts.length === 2) {
+      const other = state.cachedAutoloadSymbols.get(parts[0]);
+      if (other && other.enums.has(parts[1])) { return { autoload: parts[0], enumName: parts[1], info: other.enums.get(parts[1]) }; }
+      if (symbols.enums.has(parts[0]) && symbols.enums.get(parts[0]).values.some(value => value.name === parts[1])) { return find(parts[0]); } // State.IDLE
+    }
+    if (parts.length === 3) { return find(parts.slice(0, 2).join('.')); } // VnLibrary.TimeId.NONE
+    return null;
+  };
+  if (variable.type && /^[A-Za-z_][A-Za-z0-9_.]*$/.test(variable.type)) { return find(variable.type); }
+  // A default must be one of the values (`State.IDLE`): `var dict = TimeId` holds the enum's Dictionary, not a value.
+  if (variable.defaultValue && /^[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(variable.defaultValue)) {
+    const parts = variable.defaultValue.split('.');
+    const found = find(parts.slice(0, -1).join('.'));
+    return found && found.info.values.some(value => value.name === parts[parts.length - 1]) ? found : null;
+  }
+  return null;
+}
+
+/**
+ * `Autoload.Enum.VALUE` items for a variable that holds an enum (see
+ * enumOfVariable), sorted first: after `set VnManager.current_vn_time = `
+ * or `if {VnManager.current_vn_time} == `.
+ *
+ * @param {string} path - "Autoload.variable", braces already removed
+ * @returns {vscode.CompletionItem[]}
+ */
+function createEnumTypedValueItems(path) {
+  const found = enumOfVariable(path.trim());
+  if (!found) { return []; }
+  return found.info.values.map((value, index) => {
+    const full = `${found.autoload}.${found.enumName}.${value.name}`;
+    const item = new vscode.CompletionItem({ label: full, description: `= ${value.value}` }, vscode.CompletionItemKind.EnumMember);
+    item.detail = `${path.trim()} holds a ${found.autoload}.${found.enumName}`;
+    if (value.doc) { item.documentation = new vscode.MarkdownString(value.doc); }
+    item.sortText = `0_${String(index).padStart(4, '0')}`;
+    return item;
+  });
+}
+
+/**
  * Value suggestions after `set {variable} = `, from the variable's type:
  * true/false for a bool, a random number for a number, "" for a text.
  *
@@ -270,9 +355,12 @@ function createSetTargetSuggestions(beforeCursor, position) {
  * @returns {vscode.CompletionItem[]}
  */
 function createSetValueItems(beforeCursor) {
-  const targetMatch = beforeCursor.match(/^\s*set\s+\{([^}]*)\}/);
+  const targetMatch = beforeCursor.match(/^\s*set\s+(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_.]*))/);
   if (!targetMatch) { return []; }
-  const segments = targetMatch[1].split('.');
+  const target = targetMatch[1] !== undefined ? targetMatch[1] : targetMatch[2];
+  const enumItems = createEnumTypedValueItems(target);
+  if (enumItems.length > 0) { return enumItems; }
+  const segments = target.split('.');
   let level = state.cachedVariablesTree;
   let entry = null;
   for (const segment of segments) { entry = level && level.get(segment); if (!entry) { break; } level = entry.children; }
@@ -291,8 +379,10 @@ function createSetValueItems(beforeCursor) {
   if (type === 'bool') {
     add('true', 'true', 'bool', vscode.CompletionItemKind.Keyword);
     add('false', 'false', 'bool', vscode.CompletionItemKind.Keyword);
+    add('regex()', new vscode.SnippetString('regex(${1:{text\\}}, "${2:pattern}")'), 'Dialogic\'s regex(text, pattern): whether the text matches (subsystem_expression.gd d_regex)', vscode.CompletionItemKind.Function);
   } else if (type === 'int' || type === 'float') {
     add('random number', new vscode.SnippetString('range(${1:1}, ${2:10}).pick_random()'), 'Dialogic\'s random number: range(min, max).pick_random()', vscode.CompletionItemKind.Snippet);
+    add('len()', new vscode.SnippetString('len(${1:{variable\\}})'), 'Dialogic\'s len(): the length of a text or an array (subsystem_expression.gd d_len)', vscode.CompletionItemKind.Function);
   } else if (type === 'String') {
     add('"text"', new vscode.SnippetString('"$1"'), 'a text value', vscode.CompletionItemKind.Snippet);
   }
@@ -327,9 +417,13 @@ function createSetValueItems(beforeCursor) {
 function createGlobalScriptSuggestions(beforeCursor, triggerCharacter) {
   const keywordMatch = beforeCursor.match(EXPRESSION_START_PATTERN);
   if (!keywordMatch) { return []; }
-  const isDo = keywordMatch[1] === 'do';
   const expression = beforeCursor.slice(keywordMatch[0].length);
   if (endsInsideStringLiteral(expression)) { return []; }
+  const isChoice = keywordMatch[2] === '-';
+  // Inside a do call's arguments (`do Global.f(Global.State.`) any value can
+  // go, as in a condition: only the call itself must be a function.
+  const isDo = keywordMatch[1] === 'do' && parenthesisDepth(expression) === 0;
+  const inDoArguments = keywordMatch[1] === 'do' && !isDo;
 
   const memberMatch = expression.match(/([A-Za-z_][A-Za-z0-9_]*)\.(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)?$/);
   if (memberMatch) {
@@ -344,7 +438,7 @@ function createGlobalScriptSuggestions(beforeCursor, triggerCharacter) {
   }
 
   if (isDo && !/^[A-Za-z_][A-Za-z0-9_]*$|^$/.test(expression)) { return []; }
-  const isSet = keywordMatch[1] === undefined;
+  const isSet = keywordMatch[1] === undefined && !isChoice;
 
   // Right after a complete value ({variable}, number, text, true/false,
   // a call...): what can follow it - comparisons and and/or in a
@@ -352,6 +446,7 @@ function createGlobalScriptSuggestions(beforeCursor, triggerCharacter) {
   const afterOperand = !isDo && /(?:\}|\)|\]|\d|"|'|\btrue|\bfalse|[A-Za-z_][A-Za-z0-9_]*)\s+$/.test(expression)
     && !/(?:\b(?:and|or|not|in)|[=!<>+\-*/%(,&|])\s*$/.test(expression);
   if (afterOperand) {
+    if (inDoArguments) { return []; } // a "," or ")" comes next, not a comparison
     return isSet ? createOperatorItems(ARITHMETIC_OPERATORS, '0') : createOperatorItems(CONDITION_OPERATORS, '0');
   }
 
@@ -377,6 +472,9 @@ function createGlobalScriptSuggestions(beforeCursor, triggerCharacter) {
   const cursor = beforeCursor.length;
   items.push(createVariableBracesItem(typedName, new vscode.Range(0, cursor - typedName.length, 0, cursor)));
   if (isSet && expression.trim() === '') { items.push(...createSetValueItems(beforeCursor)); }
+  // `if VnManager.current_vn_time == ` / `{VnManager.current_vn_time} != `: its enum's values.
+  const compared = !isSet && expression.match(/(?:\{([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)\}|\b([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*))\s*(?:==|!=)\s*[A-Za-z_]*$/);
+  if (compared) { items.push(...createEnumTypedValueItems(compared[1] || compared[2]).filter(item => item.label.label.toLowerCase().startsWith(prefix))); }
   for (const [keyword, doc] of [['not', 'negates the condition after it'], ['true', 'bool'], ['false', 'bool']]) {
     if (keyword.startsWith(prefix) && (keyword !== 'not' || !isSet)) {
       const item = new vscode.CompletionItem({ label: keyword, description: doc }, vscode.CompletionItemKind.Keyword);
@@ -396,6 +494,7 @@ function createGlobalScriptSuggestions(beforeCursor, triggerCharacter) {
 
 Object.assign(module.exports, {
   isGlobalScriptExpressionLine,
+  enumOfVariable,
   createGlobalNameCompletion,
   createAutoloadMemberSuggestions,
   createEnumValueSuggestions,

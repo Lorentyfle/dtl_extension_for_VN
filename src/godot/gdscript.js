@@ -161,7 +161,7 @@ function parseGdEnumBody(bodyLines) {
  * @returns {GdScriptSymbols}
  */
 function parseGdScript(text) {
-  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map() };
+  const symbols = { doc: '', functions: new Map(), variables: new Map(), constants: new Map(), enums: new Map(), signals: new Set(), classes: new Set(), hidden: new Set(), extendsName: '' };
   const lines = text.split(/\r?\n/);
   let pendingDocLines = [];
   let seenMember = false;
@@ -208,8 +208,13 @@ function parseGdScript(text) {
 
     if (/^(?:extends|class_name)\b/.test(code)) {
       if (pendingDocLines.length > 0 && !symbols.doc) { symbols.doc = takeDoc(); }
+      const base = code.match(/\bextends\s+("?[^"\s]+"?)/); // also `class_name Hud extends CanvasLayer`
+      if (base) { symbols.extendsName = base[1].replace(/"/g, ''); } // what the script inherits from (members not listed here)
       continue;
     }
+    // Signals and inner classes are members too (not documented here, but they exist).
+    const signalOrClass = code.match(/^(signal|class)\s+([A-Za-z_][A-Za-z0-9_]*)/);
+    if (signalOrClass) { (signalOrClass[1] === 'signal' ? symbols.signals : symbols.classes).add(signalOrClass[2]); }
 
     const funcMatch = code.match(/^(static\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/);
     if (funcMatch) {
@@ -222,7 +227,7 @@ function parseGdScript(text) {
       const joined = joinUntilBracketCloses(lines, i, openIndex);
       if (!joined) { continue; }
       i = joined.lastLineIndex;
-      if (name.startsWith('_')) { continue; }
+      if (name.startsWith('_')) { symbols.hidden.add(name); continue; } // not suggested, but it exists
       const params = joined.text.slice(openIndex + 1, joined.closeIndex).replace(/\s+/g, ' ').replace(/,\s*$/, '').trim();
       const returnMatch = joined.text.slice(joined.closeIndex + 1).match(/^\s*->\s*([A-Za-z_][A-Za-z0-9_.\[\], ]*?)\s*:/);
       symbols.functions.set(name, { params, returnType: returnMatch ? returnMatch[1] : null, doc, isStatic: !!funcMatch[1], line: declarationLine });
@@ -233,7 +238,7 @@ function parseGdScript(text) {
     if (varMatch) {
       seenMember = true;
       const doc = joinGdDocs(takeDoc(), trailingGdDoc(rawLine));
-      if (varMatch[2].startsWith('_')) { continue; }
+      if (varMatch[2].startsWith('_')) { symbols.hidden.add(varMatch[2]); continue; }
       // A trailing ':' opens a setter/getter block - not part of the value.
       const rest = varMatch[3].replace(/:\s*$/, '').trim();
       const typedMatch = rest.match(/^(?::\s*([^=]+?))?\s*(?::?=\s*(.*))?$/);
@@ -252,32 +257,63 @@ function parseGdScript(text) {
     if (constMatch) {
       seenMember = true;
       const doc = joinGdDocs(takeDoc(), trailingGdDoc(rawLine));
-      if (constMatch[1].startsWith('_')) { continue; }
+      if (constMatch[1].startsWith('_')) { symbols.hidden.add(constMatch[1]); continue; }
       symbols.constants.set(constMatch[1], { type: constMatch[2] ? constMatch[2].trim() : null, value: constMatch[3].trim(), doc, line: i });
       continue;
     }
 
-    const enumMatch = code.match(/^enum\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{/);
-    if (enumMatch) {
+    const enumMatch = code.match(/^enum\b\s*([A-Za-z_][A-Za-z0-9_]*)?\s*(\{)?/);
+    if (enumMatch && (enumMatch[2] || /^enum\s*([A-Za-z_][A-Za-z0-9_]*)?\s*$/.test(code))) {
       seenMember = true;
       const doc = takeDoc();
       const declarationLine = i;
-      const openIndex = stripGdComment(rawLine).indexOf('{');
-      const joined = joinUntilBracketCloses(lines, i, openIndex);
+      // The `{` may open on a later line (`enum TimeId` then `{` below it):
+      // GDScript allows it, blank and comment lines in between included.
+      let openLine = i;
+      if (!enumMatch[2]) {
+        openLine = -1;
+        for (let j = i + 1; j < lines.length && j < i + 10; j++) {
+          const next = stripGdComment(lines[j]).trim();
+          if (next === '') { continue; }
+          if (next.startsWith('{')) { openLine = j; }
+          break;
+        }
+        if (openLine === -1) { continue; }
+      }
+      const openIndex = stripGdComment(lines[openLine]).indexOf('{');
+      const joined = joinUntilBracketCloses(lines, openLine, openIndex);
       if (!joined) { continue; }
       // Re-split the raw (comment-intact) lines so `##` value docs survive.
-      const rawBody = lines.slice(i, joined.lastLineIndex + 1).join('\n');
-      const bodyStart = rawBody.indexOf('{') + 1;
-      const bodyEnd = rawBody.lastIndexOf('}');
-      const values = parseGdEnumBody(rawBody.slice(bodyStart, bodyEnd).split('\n'))
+      // The body runs from the "{" to its matching "}" (not the last "}" of
+      // the lines: a trailing comment may hold one).
+      const closeLineStart = joined.text.lastIndexOf('\n', joined.closeIndex - 1) + 1;
+      const closeColumn = joined.closeIndex - closeLineStart;
+      const bodyLines = lines.slice(openLine, joined.lastLineIndex + 1);
+      if (bodyLines.length === 1) {
+        bodyLines[0] = bodyLines[0].slice(openIndex + 1, closeColumn);
+      } else {
+        bodyLines[0] = bodyLines[0].slice(openIndex + 1);
+        bodyLines[bodyLines.length - 1] = bodyLines[bodyLines.length - 1].slice(0, closeColumn);
+      }
+      // `enum Layer {##Who asks for music...`: a `##` right after the "{"
+      // documents the enum itself, not its first value.
+      let enumDoc = doc;
+      const openDoc = bodyLines.length > 1 ? bodyLines[0].match(/^\s*##\s?(.*)$/) : null;
+      if (openDoc) {
+        enumDoc = joinGdDocs(doc, openDoc[1].trim());
+        bodyLines[0] = '';
+      }
+      // `enum Mode {A, B}##What it does.`: the declaration's trailing doc.
+      if (bodyLines.length === 1) { enumDoc = joinGdDocs(doc, trailingGdDoc(lines[openLine])); }
+      const values = parseGdEnumBody(bodyLines)
         .filter(value => !value.name.startsWith('_'));
       i = joined.lastLineIndex;
       const enumName = enumMatch[1];
       if (enumName) {
-        if (!enumName.startsWith('_')) { symbols.enums.set(enumName, { values, doc, line: declarationLine }); }
+        if (!enumName.startsWith('_')) { symbols.enums.set(enumName, { values, doc: enumDoc, line: declarationLine }); }
       } else {
         for (const value of values) {
-          symbols.constants.set(value.name, { type: 'int', value: value.value, doc: value.doc || doc, line: declarationLine });
+          symbols.constants.set(value.name, { type: 'int', value: value.value, doc: value.doc || enumDoc, line: declarationLine });
         }
       }
       continue;

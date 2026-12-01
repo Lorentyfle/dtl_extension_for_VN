@@ -54,7 +54,7 @@
 
     "commands": {
       "patterns": [
-        { "name": "keyword.control.command.dtl", "match": "\\b(join|leave|update|audio|do|return)\\b" },
+        { "name": "keyword.control.command.dtl", "match": "\\b(join|leave|update|audio|do|return|setting)\\b" },
         { "name": "support.type.audio-kind.dtl", "match": "(?<=\\baudio\\b)\\s+([^\\s\"]+)" },
         { "name": "constant.language.position.dtl", "match": "\\b(left|right|center|rightmost|leftmost)\\b" },
         {
@@ -97,9 +97,17 @@
           "name": "variable.other.dtl",
           "begin": "\\{",
           "beginCaptures": { "0": { "name": "punctuation.definition.variable.begin.dtl" } },
-          "end": "\\}",
+          "comment": "Ends at its }, or at the end of the line when it is never closed (so an unclosed { in a text doesn't colour the next lines).",
+          "end": "\\}|$",
           "endCaptures": { "0": { "name": "punctuation.definition.variable.end.dtl" } },
           "patterns": [
+            { "comment": "2.4.0+: a {...} inside a {...} ({1+{coins}}): Dialogic replaces the inner one first, then evaluates the outer one.", "include": "#variables" },
+            { "include": "#strings" },
+            { "name": "constant.numeric.dtl", "match": "(?<![A-Za-z0-9_])-?\\d+(?:\\.\\d+)?" },
+            { "name": "keyword.control.flow.dtl", "match": "\\b(?:and|or|not|in)\\b" },
+            { "name": "constant.language.boolean.dtl", "match": "\\b(?:true|false|null)\\b" },
+            { "name": "support.function.dtl", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()" },
+            { "name": "keyword.operator.dtl", "match": "==|!=|>=|<=|&&|\\|\\||\\*\\*|[-+*/%<>!]" },
             { "name": "punctuation.accessor.dtl", "match": "\\." },
             { "name": "variable.other.property.dtl", "match": "[A-Za-z_][A-Za-z0-9_]*" }
           ]
@@ -218,7 +226,7 @@
       "patterns": [
         {
           "name": "string.unquoted.dialogue.dtl",
-          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)",
+          "begin": "^(?!\\s*$)(?!\\s*#)(?!\\s*-\\s)(?!\\s*\\[(?:wait|wait_input|voice|clear|background|style|signal|text_input|end_timeline|save|history|music|sound)[\\s\\]])(?!\\s*(if|else|elif|set|label|jump|join|leave|update|audio|do|return|setting)\\b)(?!\\s*(?:\"[^\"\\r\\n]+\"|[^\\s(:\"\\[\\]{}#\\\\]+)\\s*(?:\\([^()\\r\\n]+\\)\\s*)?:)",
           "end": "(?=#id:|$)",
           "patterns": [
             { "include": "#text_effects" },

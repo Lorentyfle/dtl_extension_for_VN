@@ -135,7 +135,7 @@ async function refreshCustomEvents(dialogicSection) {
     delete events.DTL_PATH_ATTRIBUTES[name];
   }
   customEventNames = [];
-  if (!state.projectRootUri) { await require('./addon-syntax').refreshAddonSyntax(); return; }
+  if (!state.projectRootUri) { await require('./dialogic-project').refreshDialogicProjectData(''); await require('./addon-syntax').refreshAddonSyntax(); return; }
   const folderMatch = dialogicSection.match(/(?:^|\n)extensions_folder\s*=\s*"([^"]*)"/);
   const folder = (folderMatch ? folderMatch[1] : 'res://addons/dialogic_additions/').replace(/\/?$/, '/');
   for (const resPath of state.cachedResourcePaths) {
@@ -148,6 +148,7 @@ async function refreshCustomEvents(dialogicSection) {
     if (Object.keys(parsed.paths).length > 0) { events.DTL_PATH_ATTRIBUTES[parsed.entry.name] = parsed.paths; }
     customEventNames.push(parsed.entry.name);
   }
+  await require('./dialogic-project').refreshDialogicProjectData(dialogicSection); // positions, animations, styles, audio parameters of the project's own Dialogic
   await require('./addon-syntax').refreshAddonSyntax(); // line events and roles: the scripts' ## @dtl_ tags, then the addons' dtl_syntax.json
   await refreshIds(dialogicSection);   // after the events: ids join their suggestions (path: project.godot's ids_file)
 }

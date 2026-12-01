@@ -105,8 +105,8 @@ function extractDialogicDirectory(text, extension) {
 }
 
 /**
- * Extract autoload/global-script name -> `res://` script path from
- * project.godot's `[autoload]` section, e.g. `Global="*res://global.gd"`.
+ * Extract autoload/global-script name -> `res://` (or `uid://`) script path
+ * from project.godot's `[autoload]` section, e.g. `Global="*res://global.gd"`.
  * The optional leading `*` (marks it enabled in-editor) is ignored either
  * way. Entries pointing at a `.tscn` (a singleton scene rather than a
  * plain script) are kept too - refreshAutoloadSymbols resolves those to
@@ -118,7 +118,9 @@ function extractDialogicDirectory(text, extension) {
 function extractAutoloadPaths(text) {
   const sectionMatch = text.match(/(?:^|\n)\[autoload\]([\s\S]*?)(\n\[|$)/);
   if (!sectionMatch) { return new Map(); }
-  const entryPattern = /(?:^|\n)([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"\*?(res:\/\/[^"]+)"/g;
+  // Godot 4.4+ may write the path as a uid (`Name="*uid://..."`): kept as is,
+  // refreshAutoloadSymbols finds its file.
+  const entryPattern = /(?:^|\n)([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"\*?((?:res|uid):\/\/[^"]+)"/g;
   const paths = new Map();
   let match;
   while ((match = entryPattern.exec(sectionMatch[1])) !== null) { paths.set(match[1], match[2]); }

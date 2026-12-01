@@ -218,7 +218,7 @@ function describeUnknownVariablePath(segments) {
     if (!symbols || segments.length < 2) { return null; } // not loaded (addon) - can't check
     const member = autoloads.findAutoloadMember(symbols, segments[1]);
     if (!member) { return `"${segments[1]}" is not a variable, constant or enum of the autoload ${segments[0]}.`; }
-    if (member.kind === 'enum' && segments.length >= 3 && !member.info.values.some(value => value.name === segments[2])) {
+    if (member.kind === 'enum' && segments.length >= 3 && !segments[2].startsWith('_') && !member.info.values.some(value => value.name === segments[2])) {
       return `"${segments[2]}" is not a value of ${segments[0]}.${segments[1]}.`;
     }
     return null;

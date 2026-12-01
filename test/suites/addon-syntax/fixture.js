@@ -67,7 +67,7 @@ const TIMELINE = [
   'mus a [x]',                                           // 10 no hang, no problem
   'greet TestCharacter',                                 // 11 ok
   'greet Nobody',                                        // 12 unknownCharacter
-  'audio music "res://a.ogg"',                           // 13 still Dialogic's audio
+  'audio music "res://assets/bg.png"',                   // 13 still Dialogic's audio
   'musical chairs, everyone.',                           // 14 text, not the mus event
 ];
 

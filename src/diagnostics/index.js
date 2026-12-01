@@ -10,6 +10,8 @@ const flow = require('./flow');
 const usage = require('./usage');
 const lineChecks = require('./lines');
 const structure = require('./structure');
+const expressionChecks = require('./expressions');
+const valueChecks = require('./values');
 const csvTranslations = require('../translation/translations');
 
 // =============================================================================
@@ -39,6 +41,16 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unusedCharacter: 'hint',
   unusedPortrait: 'hint',
   unknownId: 'warning',
+  missingPath: 'warning',
+  unknownStyle: 'warning',
+  unknownAnimation: 'warning',
+  textInputVariable: 'error',
+  unknownDoCall: 'error',
+  singleValueRange: 'hint',
+  emptyCondition: 'warning',
+  badSet: 'error',
+  badCondition: 'error',
+  badExpression: 'error',
   glossaryMissingTranslationId: 'warning',
   unknownParameter: 'warning',
   unknownShortcode: 'warning',
@@ -152,6 +164,8 @@ function updateDiagnostics(document) {
     ...lineChecks.findInlineCommentDiagnostics(document),
     ...lineChecks.findUnquotedValueDiagnostics(document),
     ...structure.findStructureDiagnostics(document),
+    ...expressionChecks.findExpressionDiagnostics(document),
+    ...valueChecks.findValueDiagnostics(document),
     ...require('../features/custom-events').findUnknownIdDiagnostics(document),
     ...require('../features/addon-syntax').findLineEventDiagnostics(document),
   ];
