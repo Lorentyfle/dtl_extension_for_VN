@@ -151,6 +151,8 @@ function provideTimelineOutline(document) {
   }
   closeBlocksFrom(0);
   closeLabel();
+  // 2.6.0: the block tags an addon shows in the outline (## @region, @machine...).
+  rootSymbols.push(...require('./comment-tags').outlineBlocks(document));
   return rootSymbols;
 }
 

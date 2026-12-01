@@ -150,6 +150,7 @@ async function refreshCustomEvents(dialogicSection) {
   }
   await require('./dialogic-project').refreshDialogicProjectData(dialogicSection); // positions, animations, styles, audio parameters of the project's own Dialogic
   await require('./addon-syntax').refreshAddonSyntax(); // line events and roles: the scripts' ## @dtl_ tags, then the addons' dtl_syntax.json
+  await require('./comment-tags').refreshTranslationSheets(); // the translation tags' sheets
   await refreshIds(dialogicSection);   // after the events: ids join their suggestions (path: project.godot's ids_file)
 }
 

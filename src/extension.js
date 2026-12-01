@@ -251,6 +251,26 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: addonSyntax.provideLineEventCompletions }, ' ', '[', '=', '"'),
     vscode.languages.registerHoverProvider('dtl', { provideHover: addonSyntax.provideLineEventHover })
   );
+  // 2.6.0: ## comment tags, block tags and translation tags (features/comment-tags.js).
+  const commentTags = require('./features/comment-tags');
+  const refreshBlocks = () => vscode.window.visibleTextEditors.forEach(commentTags.updateBlockDecorations);
+  context.subscriptions.push(
+    vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges }),
+    vscode.languages.registerHoverProvider('dtl', { provideHover: commentTags.provideCommentTagHover }),
+    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' '),
+    vscode.commands.registerCommand('dtlReader.addTranslationKeys', commentTags.addTranslationKeys),
+    vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
+    vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),
+    vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'dtl') { vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentTags.updateBlockDecorations); } }),
+    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+  );
+  const sheetWatcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
+  const refreshSheets = async () => { await commentTags.refreshTranslationSheets(); problems.refreshAllDiagnostics(); };
+  sheetWatcher.onDidChange(refreshSheets);
+  sheetWatcher.onDidCreate(refreshSheets);
+  sheetWatcher.onDidDelete(refreshSheets);
+  context.subscriptions.push(sheetWatcher);
+  refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
   return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths } };

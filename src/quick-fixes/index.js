@@ -352,6 +352,10 @@ async function provideDiagnosticCodeActions(document, range, context) {
     if (diagnostic.source !== 'DTL Reader') { continue; }
     const typed = document.getText(diagnostic.range);
     switch (diagnostic.code) {
+      case 'translationTagMissing':
+      case 'translationTagSheet':
+        fixes.push(...require('../features/comment-tags').translationTagFixes(document, diagnostic));
+        break;
       case 'unresolvedJump':
         fixes.push(...await createUnresolvedJumpFixes(document, diagnostic));
         break;

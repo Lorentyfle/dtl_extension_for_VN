@@ -523,6 +523,8 @@ function provideTranslationCodeActions(document, range) {
 }
 
 Object.assign(module.exports, {
+  parseCsv,
+  serializeCsv,
   getOriginalLocale,
   refreshTranslations,
   getTranslationLanguage,

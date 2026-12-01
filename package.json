@@ -330,6 +330,10 @@
         "title": "Play Timeline from This Line",
         "category": "DTL",
         "icon": "$(debug-start)"
+      },
+      {
+        "command": "dtlReader.addTranslationKeys",
+        "title": "DTL Reader: Add translation tag keys to the sheet"
       }
     ],
     "menus": {
@@ -356,6 +360,10 @@
         {
           "command": "dtlReader.playTimelineFromLine",
           "when": "editorLangId == dtl"
+        },
+        {
+          "command": "dtlReader.addTranslationKeys",
+          "when": "false"
         }
       ],
       "editor/context": [
@@ -610,7 +618,14 @@
           },
           "dtlReader.customEvents.fontStyle": {
             "type": "string",
-            "enum": ["normal", "italic", "bold", "underline", "italic bold", "italic underline"],
+            "enum": [
+              "normal",
+              "italic",
+              "bold",
+              "underline",
+              "italic bold",
+              "italic underline"
+            ],
             "default": "italic",
             "order": 43,
             "markdownDescription": "Style of the custom events' names (`#dtlReader.customEvents.highlight#`)."
@@ -632,7 +647,7 @@
               "Hidden"
             ],
             "default": "error",
-            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle\u2026\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
+            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle…\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
             "order": 44
           },
           "dtlReader.diagnostics.inlineComment": {
@@ -1097,7 +1112,13 @@
           },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
-            "enum": ["error", "warning", "information", "hint", "off"],
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
             "default": "warning",
             "markdownDescription": "An id not listed in the project's ids file (project.godot: `dialogic/ids_file`, else `res://dialogic/ids.json`), e.g. `[cg id=\"beach\"]` with no CG `beach` - also when that list is still empty."
           },
@@ -1300,6 +1321,109 @@
             "default": "hint",
             "description": "In a `.dch` file: a portrait that no timeline uses (and no script names), other than the default portrait. Shown faded.",
             "order": 14
+          },
+          "dtlReader.diagnostics.commentTagUnknown": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A `## @tag` no addon of the project declares (dtl_syntax.json \"comment_tags\"). Only checked when some addon declares comment tags.",
+            "order": 68
+          },
+          "dtlReader.diagnostics.commentTagBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "error",
+            "description": "A block tag never closed (when its tag says it must be), or an end tag that closes nothing.",
+            "order": 69
+          },
+          "dtlReader.diagnostics.commentTagPlacement": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A comment tag not where its addon reads it: above the wrong kind of line (\"above\"), or outside the block it belongs in (\"inside\").",
+            "order": 70
+          },
+          "dtlReader.diagnostics.commentTagArgument": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "error",
+            "description": "A comment tag's arguments: missing, too many, not a number, or a variable the project doesn't declare.",
+            "order": 71
+          },
+          "dtlReader.diagnostics.translationTag": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "error",
+            "description": "A translation tag (an addon's \"translation_tags\", such as the story map's `## TL_KEY @hint(ID)`) used twice in the project, not above the line it names, or with a bad sub-tag.",
+            "order": 72
+          },
+          "dtlReader.diagnostics.translationTagSheet": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A translation tag's keys missing from its sheet (quick fix: add them).",
+            "order": 73
+          },
+          "dtlReader.diagnostics.translationTagMissing": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "hint",
+            "description": "A line that needs a translation tag (a label, for the story map) has none (quick fix: add one, or one to every untagged line of the file).",
+            "order": 74
+          },
+          "dtlReader.commentTags": {
+            "type": "object",
+            "default": {},
+            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"machine\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\"}, \"hide\": {\"faded\": false, \"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar. By default, the addon's dtl_syntax.json `show` decides.",
+            "order": 87
+          },
+          "dtlReader.blockBars": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show a thin bar in the gutter beside each block tag's block (`## @machine` ... `## @end_machine`), one per nesting level, with a tick where a block starts and ends.",
+            "order": 88
           }
         }
       },

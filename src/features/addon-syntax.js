@@ -27,7 +27,8 @@ const dialogicLines = require('../timeline/dialogic-lines');
 //                                  "docs": {"id": "The OST's id (IDs tab)."} },
 //                    "clothes": { "roles": {"character": "character"} } },
 //        "roles": { "machine": {"color": "#B48EFF", "like": "tag"} },
-//        "comment_tags": { ... } }   (read here, used from 2.6.0)
+//        "comment_tags": { ... },        (features/comment-tags.js)
+//        "translation_tags": { ... } }   (features/comment-tags.js)
 // When both describe the same thing, the JSON wins.
 
 /**
@@ -84,8 +85,10 @@ const shortcodeRoles = new Map();
 const shortcodeValues = new Map();
 /** Roles added by addons: name -> {color, like}. @type {Map<string, {color: string, like: string}>} */
 const addonRoles = new Map();
-/** Comment tags declared by addons (used from 2.6.0): name -> description. @type {Map<string, object>} */
+/** Comment tags declared by addons (features/comment-tags.js): name -> description. @type {Map<string, object>} */
 const commentTags = new Map();
+/** Translation tag kinds declared by addons (features/comment-tags.js): kind -> description. @type {Map<string, object>} */
+const translationTags = new Map();
 /** The dtl_syntax.json files read, for the docs. @type {string[]} */
 let syntaxFiles = [];
 
@@ -143,6 +146,7 @@ async function refreshAddonSyntax() {
   shortcodeValues.clear();
   addonRoles.clear();
   commentTags.clear();
+  translationTags.clear();
   dialogicLines.customLineClaims.length = 0;
   syntaxFiles = [];
 
@@ -182,7 +186,10 @@ async function refreshAddonSyntax() {
         if (isPlainObject(role) && !ROLE_TOKEN_TYPES[name]) { addonRoles.set(name, { color: typeof role.color === 'string' ? role.color : '', like: typeof role.like === 'string' && ROLE_TOKEN_TYPES[role.like] ? role.like : 'string' }); }
       }
       for (const [name, tag] of Object.entries(isPlainObject(parsed.comment_tags) ? parsed.comment_tags : {})) {
-        if (isPlainObject(tag)) { commentTags.set(name, { ...tag, source: resPath }); }
+        if (isPlainObject(tag) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { commentTags.set(name, { ...tag, source: resPath }); }
+      }
+      for (const [kind, description] of Object.entries(isPlainObject(parsed.translation_tags) ? parsed.translation_tags : {})) {
+        if (isPlainObject(description) && typeof description.word === 'string') { translationTags.set(kind, { ...description, source: resPath }); }
       }
     }
   }
@@ -422,7 +429,8 @@ function valuesOf(source, document) {
  * @returns {{line: number, start: number, length: number, role: string}[]}
  */
 function collectRoleRanges(document) {
-  const out = [];
+  // The ## comment tags (and translation tags) first: features/comment-tags.js.
+  const out = require('./comment-tags').commentTagRoleRanges(syntax.documentLines(document));
   if (lineEvents.size === 0 && shortcodeRoles.size === 0) { return out; }
   for (let line = 0; line < document.lineCount; line++) {
     const text = document.lineAt(line).text;
@@ -690,6 +698,7 @@ Object.assign(module.exports, {
   shortcodeValues,
   addonRoles,
   commentTags,
+  translationTags,
   syntaxFiles: () => syntaxFiles,
   parseLineSyntax,
   parseLineEvent,
