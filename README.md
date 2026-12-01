@@ -212,7 +212,7 @@ A block folds, shows in the outline (nested as written), and gets a thin bar in 
 
 The hover shows each key and its text in every language. The checks: a tag used twice in the project, a tag not just above its line, a bad sub-tag id, keys missing from the sheet, a line without a tag (a hint). Quick fixes add a tag to one line or to every untagged line of the file, and its keys to the sheet (new rows only).
 
-**`"deadbranch"`**: `{ "external": ["_tmp_var"], "ignore_writers": ["res://tools/flags_panel.gd"] }`. Variables of an `external` folder can hold anything (a debug tool sets them); `ignore_writers` are scripts whose writes `deadBranch` doesn't count (tools, or scripts that build names only inside their own folder).
+**`"deadbranch"`**: `{ "external": ["_tmp_var"], "ignore_writers": ["res://tools/flags_panel.gd"] }`. Variables of an `external` folder can hold anything (a debug tool sets them); `ignore_writers` are scripts whose writes `deadBranch` doesn't count (tools, or scripts that build names only inside their own folder). A save from the same version of the game only brings back values the project's own writes make, so loading isn't counted; a save from an OLDER version (a `set` since removed or changed) can hold others: add `## @not_dead`, or `"saves_from_old_versions": true` to make every variable possible.
 
 ## Text effects
 

@@ -196,7 +196,7 @@ async function refreshAddonSyntax() {
       }
       if (isPlainObject(parsed.deadbranch)) {
         const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
-        deadBranchSettings.push({ external: strings(parsed.deadbranch.external), ignoreWriters: strings(parsed.deadbranch.ignore_writers), source: resPath });
+        deadBranchSettings.push({ external: strings(parsed.deadbranch.external), ignoreWriters: strings(parsed.deadbranch.ignore_writers), oldSaves: parsed.deadbranch.saves_from_old_versions === true, source: resPath });
       }
     }
   }

@@ -154,10 +154,20 @@ function readFileWrites(resPath, text) {
     }
     const assignment = /(?:\+=|-=|\*=|\/=|%=|(?<![=!<>:])=(?!=))/.exec(code);
     // VAR[...] = with a name that isn't a literal: anything possible too.
-    if (assignment && /\bVAR\b[^=]*\[\s*(?!["'])/.test(code.slice(0, assignment.index)) && !entry.dynamic) { entry.dynamic = where; }
+    if (assignment && /\b(?:VAR|var_storage)\b[^=]*\[\s*(?!["'])/.test(code.slice(0, assignment.index)) && !entry.dynamic) { entry.dynamic = where; }
+    // The whole storage kept in a variable (writable with any key through it), replaced,
+    // merged into, or a folder fetched by a built name: anything possible too.
+    if (!entry.dynamic && (
+      (assignment && /^\s*(?:Dialogic\.)?VAR(?:\.var_storage)?\s*$|^\s*[A-Za-z_][A-Za-z0-9_.]*\.var_storage\s*$/.test(code.slice(assignment.index + 1).replace(/^=/, '')))
+      || (assignment && /\b(?:VAR|var_storage)\s*$/.test(code.slice(0, assignment.index).trim()))
+      || /\b(?:VAR|var_storage)\b[A-Za-z0-9_.]*\.merge\s*\(/.test(code)
+      || /\bVAR\b[A-Za-z0-9_.]*\.get\s*\(\s*(?!["'])/.test(code))) { entry.dynamic = where; }
     const names = codeNames(code);
     if (names.size === 0) { return; }
-    if (/\bVAR\b|\b(?:set_variable|set_dialogic_variable|get_variable)\s*\(/.test(code)) { for (const name of names) { entry.storage.add(name); } }
+    if (/\bVAR\b|\bvar_storage\b|\b(?:set_variable|set_dialogic_variable|get_variable)\s*\(/.test(code)) {
+      for (const name of names) { entry.storage.add(name); }
+      for (const match of code.matchAll(/["']([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)["']/g)) { for (const name of codeNames(`"${match[1]}"`)) { entry.writes.add(name); } }
+    }
     if (/\b(?:set_variable|set_dialogic_variable)\s*\(|\.(?:set|erase|merge|clear|Set)\s*\(/.test(code)) {
       for (const name of names) { entry.writes.add(name); }
       return;
@@ -201,18 +211,28 @@ async function buildDeadBranchSources(generation) {
   const newTimelines = new Map();
   const project = require('../project');
   const registered = new Set([...state.cachedTimelinePaths.values()].map(path => path.toLowerCase()));
-  for (const resPath of state.cachedResourcePaths) {
+  // Its own list of the files (the shared one can be reset by a project refresh meanwhile).
+  let uris = [];
+  try { uris = await vscode.workspace.findFiles('**/*.{gd,cs,tscn,tres,scn,json,cfg,ini,dtl}', '**/{.git,.godot,node_modules}/**'); } catch (error) { uris = []; }
+  let candidates = 0;
+  let failures = 0;
+  for (const uri of uris) {
+    const resPath = project.toResPath(uri);
+    if (!resPath) { continue; }
     const lower = resPath.toLowerCase();
     if (lower.startsWith('res://addons/dialogic/')) { continue; } // Dialogic itself (its editor and subsystems)
     const isTimeline = lower.endsWith('.dtl');
     if (!isTimeline && !SOURCE_FILES.test(lower)) { continue; }
     if (isTimeline && registered.has(lower)) { continue; }
+    candidates++;
     try {
-      const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8');
+      const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
       if (isTimeline) { newTimelines.set(resPath, text.split(/\r?\n/)); } else { newIndex.set(resPath, readFileWrites(resPath, text)); }
-    } catch (error) { /* unreadable: nothing from it */ }
+    } catch (error) { failures++; }
   }
   if (generation !== refreshGeneration) { return; } // a newer refresh started: it wins
+  // Fail closed: files exist but none (or few) could be read - judging now could call a live branch dead.
+  if (candidates > 0 && failures * 10 > candidates) { indexReady = false; return; }
   fileIndex.clear();
   for (const [key, value] of newIndex) { fileIndex.set(key, value); }
   extraTimelines.clear();
@@ -264,10 +284,11 @@ async function onSourceChanged(uri, deleted) {
 
 /** The addons' "deadbranch" settings (dtl_syntax.json): external folders, writers to ignore. */
 function addonSettings() {
-  const out = { external: [], ignoreWriters: [] };
+  const out = { external: [], ignoreWriters: [], oldSaves: false };
   for (const file of require('../features/addon-syntax').deadBranchSettings) {
     out.external.push(...file.external);
     out.ignoreWriters.push(...file.ignoreWriters);
+    if (file.oldSaves) { out.oldSaves = true; }
   }
   return out;
 }
@@ -289,11 +310,14 @@ function fileWritesSummary(settings, globMatches, under, variables) {
     if (entry.dynamic) { builders.push(entry.dynamic); }
     // A lone name (no dot) is a top-level variable, or a whole folder only where the
     // line touches the variable storage: "laripo" in a res://laripo/ path writes nothing.
-    const counts = name => under.has(name) && (name.includes('.') || variables.has(name) || entry.storage.has(name));
+    const keyOf = name => (under.get(name) || []).some(path => path !== name && entry.writes.has(path.slice(name.length + 1).split('.')[0]));
+    const counts = name => under.has(name) && (name.includes('.') || variables.has(name) || entry.storage.has(name) || keyOf(name));
     for (const name of entry.writes) { if (counts(name) && !reasons.has(name)) { reasons.set(name, `${resPath} writes it`); } }
     // A folder (not a single variable) copied into a script variable can be written through it.
     for (const name of entry.aliases) { if (counts(name) && !variables.has(name) && entry.storage.has(name) && !reasons.has(name)) { reasons.set(name, `${resPath} keeps its folder in a variable`); } }
   }
+  // Saves from an older version can hold values no current write makes (dtl_syntax.json deadbranch.saves_from_old_versions).
+  if (settings.oldSaves) { builders.unshift('saves from older versions may hold any value (dtl_syntax.json deadbranch.saves_from_old_versions)'); }
   const value = { reasons, builders, dynamic: builders[0] || null };
   summaryCache = { key, value };
   return value;
