@@ -134,9 +134,27 @@ function readFileWrites(resPath, text) {
  * scripts, scenes, resources, json files, and the timelines Dialogic doesn't list.
  */
 async function refreshDeadBranchSources(force = false) {
-  if (reportRunning && !force) { return; } // the report reads its own copy
-  const generation = ++refreshGeneration;
+  // While a forced build (the report) runs, a refresh with the check off leaves it alone.
+  if (!force && (reportRunning || forcedBuilds > 0)) { return; }
   if (!state.projectRootUri || (!isEnabled() && !force)) { fileIndex.clear(); extraTimelines.clear(); indexReady = false; return; }
+  const generation = ++refreshGeneration;
+  if (force) { forcedBuilds++; }
+  try {
+    await buildDeadBranchSources(generation);
+  } finally {
+    if (force) { forcedBuilds--; }
+  }
+}
+
+/** How many forced builds are running. */
+let forcedBuilds = 0;
+
+/**
+ * Read the files and swap the index in, unless a newer build started meanwhile.
+ *
+ * @param {number} generation
+ */
+async function buildDeadBranchSources(generation) {
   const newIndex = new Map();
   const newTimelines = new Map();
   const project = require('../project');
@@ -275,7 +293,8 @@ function variableModel() {
         }
       });
     }
-    return { variables, dynamic };
+    const builders = [...fileIndex].filter(([resPath, entry]) => entry.dynamic && !settings.ignoreWriters.some(glob => globMatches(glob, resPath))).map(([, entry]) => entry.dynamic);
+    return { variables, dynamic, builders };
   });
 }
 
@@ -631,7 +650,7 @@ async function showDeadBranchReport() {
     await refreshDeadBranchSources(true);
     const model = variableModel();
     if (model.dynamic) {
-      const builders = [...fileIndex].filter(([, entry]) => entry.dynamic).map(([, entry]) => entry.dynamic);
+      const builders = model.builders;
       channel.appendLine(`Nothing is flagged: ${builders.length} script line(s) write variables whose names they build, so any variable may hold anything:`);
       for (const where of builders) { channel.appendLine(`    ${where}`); }
       channel.appendLine('If they are tools (a debug panel, a flags editor) or only write their own folder, list them in an addon\'s dtl_syntax.json: "deadbranch": {"ignore_writers": ["res://path/to/it.gd"]}.');
