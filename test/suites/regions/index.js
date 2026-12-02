@@ -29,13 +29,14 @@ exports.run = suite(async () => {
 
   const symbols = (await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri)) || [];
   const market = symbols.find(symbol => symbol.name === '@region Market day');
-  check('outline: Market day, with Stalls inside it', !!market && market.children.some(child => child.name === '@region Stalls'), symbols.map(symbol => symbol.name));
+  check('outline: Market day, with Stalls (written #region) inside it', !!market && market.children.some(child => child.name === '#region Stalls'), symbols.map(symbol => symbol.name));
 
   const ranges = tags.commentTagRoleRanges(lines);
   check('colours: "#endregion" coloured whole (10 characters)', ranges.some(r => r.line === 5 && r.start === 0 && r.length === 10 && r.role === 'tag'), ranges.filter(r => r.line === 5));
 
   const completion = async (line, character, trigger) => ((await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, new vscode.Position(line, character), trigger)) || { items: [] }).items.map(labelOf);
-  const godot = await completion(20, 1, '#');
+  check('#region-x is not a region; a comment after #endregion is ignored', !tags.parseTagLine('#region-x') && tags.parseTagLine('#endregion # done').argsText === '');
+  const godot = await completion(20, 1);
   check('# suggests region and "endregion Never closed"', godot.includes('region') && godot.includes('endregion Never closed'), godot);
   const tagged = await completion(21, 4, '@');
   check('## @ suggests region and "end_region Never closed"', tagged.includes('region') && tagged.includes('end_region Never closed'), tagged);

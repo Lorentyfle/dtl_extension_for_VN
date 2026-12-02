@@ -45,6 +45,13 @@ const BUILT_IN_TAGS = {
   not_dead: { doc: 'DTL Reader: the `if` / `elif` / choice below (and its chain) is never reported as dead (`deadBranch`), for a value the reader can\'t see being written.', above: ['if', 'elif', 'else', 'choice'], args: [{ name: 'reason', role: 'string', rest: true, optional: true }] },
 };
 
+/** The names Godot's #region / #endregion take when an addon declares its own "region". */
+const GODOT_REGION = 'region (#region)';
+const GODOT_END_REGION = 'end_region (#endregion)';
+
+/** How a block is written, for the outline and its closing line: "#region" or "@tag". */
+const blockLabel = block => (block.godot ? '#region' : `@${block.name}`);
+
 /** Godot's capitalize() for a label name ("after_chase" -> "After Chase"), as the story map's tag tool fills a name. */
 const capitalize = name => name.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])/g, '$1 $2').trim().split(/\s+/).map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
 
@@ -95,10 +102,10 @@ const asList = value => (Array.isArray(value) ? value.map(String) : typeof value
  */
 function parseTagLine(text) {
   // Godot's spelling of a region: #region Name / #endregion.
-  const godot = /^(\s*)#(region|endregion)(?![A-Za-z0-9_])(.*)$/.exec(text);
+  const godot = /^(\s*)#(region|endregion)(?=\s|$)(.*)$/.exec(text);
   if (godot) {
     const nameStart = godot[1].length + 1;
-    const rest = godot[3];
+    const rest = godot[3].replace(/\s#.*$/, ''); // a comment after it, as Godot allows
     const argsStart = nameStart + godot[2].length + (rest.length - rest.trimStart().length);
     return { name: godot[2] === 'region' ? 'region' : 'end_region', nameStart, tokenLength: godot[2].length + 1, argsText: rest.trim(), argsStart, indent: godot[1].replace(/\t/g, '    ').length, godot: true };
   }
@@ -240,6 +247,13 @@ function scopeEnd(lines, line) {
 function scanTimeline(lines) {
   const definitions = tagDefinitions();
   const ends = endTags();
+  // An addon's own "region" replaces the built-in one for ## @region; Godot's
+  // #region / #endregion stay the built-in reading aid, under names of their own.
+  const addonRegion = definitions.get('region') !== BUILT_IN_TAGS.region;
+  if (addonRegion) {
+    definitions.set(GODOT_REGION, { ...BUILT_IN_TAGS.region, block: GODOT_END_REGION });
+    ends.set(GODOT_END_REGION, GODOT_REGION);
+  }
   const tags = [];
   const blocks = [];
   const translations = [];
@@ -267,6 +281,7 @@ function scanTimeline(lines) {
     }
     const tag = parseTagLine(text);
     if (!tag) { continue; }
+    if (tag.godot && addonRegion) { tag.name = tag.name === 'region' ? GODOT_REGION : GODOT_END_REGION; }
     const nameEnd = tag.nameStart + tag.name.length;
 
     // ---- an end tag
@@ -287,7 +302,8 @@ function scanTimeline(lines) {
       block.closeLine = line;
       // A name on the closing line (like Godot's #endregion Name): it must be the open block's.
       const openName = block.args.map(arg => arg.text).join(' ').trim();
-      if (tag.argsText && openName && tag.argsText !== openName) {
+      const builtInRegion = block.definition === BUILT_IN_TAGS.region || block.name === GODOT_REGION;
+      if (builtInRegion && tag.argsText && openName && tag.argsText !== openName) {
         problem(line, tag.argsStart, tag.argsStart + tag.argsText.length, openerCheck, `This closes "${openName}" (line ${block.line + 1}), not "${tag.argsText}": blocks close innermost first.`);
       }
       continue;
@@ -940,7 +956,7 @@ function updateBlockDecorations(editor) {
     if (look.background) { add(`bg:${look.background}`, { backgroundColor: look.background, isWholeLine: true }, range); }
     if (look.faded && block.endLine > block.line) { add('faded', { opacity: '0.55' }, new vscode.Range(block.line + 1, 0, block.endLine, Number.MAX_SAFE_INTEGER)); }
     if (block.closeLine !== -1) {
-      const name = `@${block.name}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
+      const name = `${blockLabel(block)}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
       add('endLabel', { after: { color: new vscode.ThemeColor('editorCodeLens.foreground'), fontStyle: 'italic', margin: '0 0 0 2em' } },
         { range: new vscode.Range(block.closeLine, lines[block.closeLine].length, block.closeLine, lines[block.closeLine].length), renderOptions: { after: barColor ? { contentText: `◂ ${name} (line ${block.line + 1})`, color: barColor } : { contentText: `◂ ${name} (line ${block.line + 1})` } } });
     }
@@ -990,7 +1006,7 @@ function outlineBlocks(document) {
   const stack = [];
   for (const block of scanTimeline(lines).blocks) {
     if (!(block.definition.show || {}).outline) { continue; }
-    const name = `@${block.name}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
+    const name = `${blockLabel(block)}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
     const end = Math.max(block.line, block.endLine);
     const symbol = new vscode.DocumentSymbol(name, block.definition.doc ? String(block.definition.doc).split('.')[0] : '', vscode.SymbolKind.Namespace,
       new vscode.Range(block.line, 0, end, (lines[end] || '').length), new vscode.Range(block.line, 0, block.line, lines[block.line].length));

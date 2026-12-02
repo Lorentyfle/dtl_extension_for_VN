@@ -99,6 +99,8 @@ exports.run = suite(async () => {
   const reviewBlocks = commentTags.scanTimeline(reviewLines).blocks.map(block => `${block.name}@${block.line}-${block.endLine}`);
   check('sibling regions: a 0-4, b 2-4 inside it, c 5-end; the toggle 15-17', reviewBlocks.includes('region@0-4') && reviewBlocks.includes('region@2-4') && reviewBlocks.some(block => block.startsWith('region@5-')) && reviewBlocks.includes('toggle@15-17'), reviewBlocks);
   const reviewFolds = (await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', review)) || [];
-  check('a label section folds even when its first line is indented (18-20)', reviewFolds.some(fold => fold.start === 18 && fold.end === 20), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
+  check('a label section folds even when its first line is indented (18-24, to the next label)', reviewFolds.some(fold => fold.start === 18 && fold.end === 24), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
+  const tail = reviewDiagnostics.filter(d => d.line >= 21 && d.code !== 'translationTagMissing'); // the new label has no translation tag: a correct hint
+  check('with an addon region: #region / #endregion keep the built-in one, and an addon end tag may repeat its id (no problem on lines 21-26)', tail.length === 0, tail);
   check('capitalize splits digits like Godot (chapter3 -> Chapter 3)', commentTags.capitalize('chapter3_road') === 'Chapter 3 Road', commentTags.capitalize('chapter3_road'));
 });

@@ -409,6 +409,7 @@ async function pickGameTimelines() {
     canPickMany: true, matchOnDescription: true, title: 'Timelines counted in the whole game', placeHolder: 'Leave out tests, demos, mods...',
   });
   if (!picked) { return; }
+  if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline for the whole game (nothing was changed).'); return; }
   const config = vscode.workspace.getConfiguration('dtlReader');
   // All of them: saved as [] (a new timeline is then counted too).
   const value = picked.length === all.length ? [] : picked.map(item => item.resPath);

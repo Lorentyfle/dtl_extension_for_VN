@@ -346,10 +346,10 @@ To keep the language another extension gives `.tres` files instead, turn off `dt
   ```
 
   - A region folds, shows in the outline (regions inside regions are nested), and gets the bracket in the gutter.
-  - `## @` (or `#`) suggests `region`, and inside a region `end_region Market day`, with the name already filled in.
+  - `## @` suggests `region`, and inside a region `end_region Market day`, with the name already filled in (after `#`, press Ctrl+Space for `region` / `endregion`).
   - The name on the closing line is optional; when it's there, it must be the open region's. A region left open, or a closing line with no region open, gets a warning (`dtlReader.diagnostics.regionBlock`).
   - Watch out: Dialogic turns every `#` line into a comment event. A region line between an `if` block and its `elif` / `else` cuts them apart, and the `else` would then run even after the `if` ran. DTL Reader points it out.
-  - An addon can declare its own `region` (in its `dtl_syntax.json`), which then replaces the built-in one.
+  - An addon can declare its own `region` (in its `dtl_syntax.json`): its rules then apply to `## @region`, while `#region` / `#endregion` stay the built-in reading aid.
 - **Comment markers**: `# TODO`, `FIXME`, `NOTE`... are coloured like in Godot's script editor (critical in red, warning in yellow, notice in green), with a mark in the scrollbar to find what's left to change.
 
 ## Navigation and outline

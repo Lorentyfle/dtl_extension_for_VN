@@ -92,6 +92,12 @@ const LINES2 = [
   'label folded',                    // 18 its section folds (18-20) though its first line is indented
   '    # a comment',                 // 19
   'TestCharacter: t',                // 20
+  '#region Plain',                   // 21 Godot's spelling keeps the built-in region (the addon's needs an id): no problem
+  'TestCharacter: s',                // 22
+  '#endregion',                      // 23
+  '## @region ch9 The End',          // 24 the addon's region (id + title)
+  'label ch9 (End)',                 // 25
+  '## @end_region ch9',              // 26 an addon end tag repeating its id: no name check
 ];
 exports.LINES2 = LINES2;
 
