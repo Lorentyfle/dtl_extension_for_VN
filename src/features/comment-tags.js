@@ -309,6 +309,9 @@ function scanTimeline(lines) {
     if (!definition) {
       if (anyAddonTags()) {
         problem(line, tag.nameStart - 1, nameEnd, 'commentTagUnknown', `@${tag.name} is not a tag any addon of this project declares (dtl_syntax.json "comment_tags"): no tool reads it.`);
+      } else {
+        // 2.7.0: no dtl_syntax.json describes any tag yet: a hint, whose quick fix creates a starter.
+        problem(line, tag.nameStart - 1, nameEnd, 'commentTagUndeclared', `@${tag.name} is not described by any dtl_syntax.json, so DTL Reader can't colour, explain or check it. The quick fix creates a starter dtl_syntax.json.`);
       }
       continue;
     }

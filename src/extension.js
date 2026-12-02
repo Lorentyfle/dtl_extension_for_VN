@@ -277,6 +277,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
     vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators),
+    vscode.commands.registerCommand('dtlReader.createSyntaxFile', () => require('./features/syntax-starter').createSyntaxFile()),
     vscode.commands.registerCommand('dtlReader.pickWordCountTimelines', wordCount.pickGameTimelines)
   );
   context.subscriptions.push(

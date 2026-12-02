@@ -1,6 +1,7 @@
 # Changelog
 ## [2.7.0]
 - **Block closings, less strict:** an end tag closes its block in either spelling, `end_x` or `endx` (`## @endmachine` closes `## @machine` even when the addon declares `end_machine`). Regions close with `## @end_region`, `## @endregion`, `#endregion` or `#end_region`.
+- **A starter `dtl_syntax.json`:** **DTL Reader: Create a dtl_syntax.json** writes one with an example of each part (a comment tag, a block tag, a text tag, the dead-branch settings), in an addon's folder, a Dialogic extension's folder or a new addon folder you pick. A `## @tag` while no `dtl_syntax.json` describes any tag gets a hint (`dtlReader.diagnostics.commentTagUndeclared`) whose quick fix does the same.
 - **Faster startup:** the project is read about twice as fast (on a project of 6,000 files and 900 scripts, from about 18 s to about 8 s). Each file is read once per refresh and shared by every step, files are read in parallel, and the project's file list is made once and reused instead of searching the project again.
 - **`dtl_syntax.json` next to each Dialogic extension:** it is also read in any subfolder of Dialogic's extensions folder (`dialogic_additions/Clothes/dtl_syntax.json`, next to its `index.gd`), including an extensions folder outside `res://addons/` (`dialogic/extensions_folder`). A change to any of them is picked up at once.
 

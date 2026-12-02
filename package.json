@@ -357,6 +357,10 @@
         "title": "DTL Reader: Characters counted as narration"
       },
       {
+        "command": "dtlReader.createSyntaxFile",
+        "title": "DTL Reader: Create a dtl_syntax.json"
+      },
+      {
         "command": "dtlReader.pickWordCountTimelines",
         "title": "DTL Reader: Timelines counted in the whole game"
       }
@@ -1358,6 +1362,19 @@
             ],
             "default": "warning",
             "description": "A `## @tag` no addon of the project declares (dtl_syntax.json \"comment_tags\"). Only checked when some addon declares comment tags.",
+            "order": 68
+          },
+          "dtlReader.diagnostics.commentTagUndeclared": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "hint",
+            "description": "A `## @tag` while no dtl_syntax.json of the project describes any tag. Its quick fix creates a starter dtl_syntax.json.",
             "order": 68
           },
           "dtlReader.diagnostics.commentTagBlock": {

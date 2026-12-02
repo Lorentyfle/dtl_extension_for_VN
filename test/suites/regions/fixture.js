@@ -47,6 +47,7 @@ const CLOSINGS = [
   '#end_region',             // 12 regionBlock: closes nothing (says "#end_region")
   '#region E',               // 13 regionBlock: never closed (underlined "#region" only)
   '#end_',                   // 14 completion: endregion E (a plain comment line until written)
+  '## @chapter 2',           // 15 commentTagUndeclared (hint): no dtl_syntax.json describes any tag
 ];
 exports.CLOSINGS = CLOSINGS;
 

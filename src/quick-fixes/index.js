@@ -397,6 +397,9 @@ async function provideDiagnosticCodeActions(document, range, context) {
         }
         break;
       }
+      case 'commentTagUndeclared':
+        fixes.push(...require('../features/syntax-starter').undeclaredTagFixes(diagnostic));
+        break;
       case 'textReadAsEvent':
         fixes.push(...createTextReadAsEventFixes(document, diagnostic));
         break;

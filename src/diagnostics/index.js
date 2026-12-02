@@ -66,6 +66,7 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   inlineComment: 'error',
   textReadAsEvent: 'error',
   commentTagUnknown: 'warning',
+  commentTagUndeclared: 'hint',
   commentTagBlock: 'error',
   regionBlock: 'warning',
   commentTagPlacement: 'warning',

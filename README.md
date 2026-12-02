@@ -222,6 +222,8 @@ Ada: I remember this street...
 
 **Blocks** fold, show in the outline (nested as written), and get a bracket in the gutter beside their lines. Each nesting level has its own lane and line style (`dtlReader.blockBarStyle`). A block on its own has your theme's tag colour, and nested ones get one colour per tag. Its closing line says what it closes (`◂ @flashback (line 3)`). `dtlReader.commentTags` changes a tag's look, `dtlReader.blockArgumentsInBarColor` colours its arguments like its bar, and `dtlReader.blockBars` turns the bars off.
 
+**Starting one:** **DTL Reader: Create a dtl_syntax.json** writes a starter with an example of each part, in the folder you pick (an addon's, a Dialogic extension's, or a new one). The quick fix of an undescribed `## @tag` does the same.
+
 DTL Reader has one tag of its own: `## @not_dead`, for the dead-branch check (see [Error checking](#error-checking)).
 
 ### Your own tags inside dialogue
@@ -380,6 +382,7 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
 | A `## @tag` no addon declares (only when some addon declares comment tags) | warning |
+| A `## @tag` while no `dtl_syntax.json` describes any tag (its quick fix creates a starter one) | hint |
 | A block tag never closed (when it must be), or an end tag closing nothing | error |
 | A comment tag above the wrong kind of line, or outside its block; a `#` line that cuts an `elif` / `else` off from its `if` | warning |
 | A region left open, a closing line naming another region, or one with no region open | warning |
