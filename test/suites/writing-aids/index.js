@@ -40,6 +40,12 @@ exports.run = suite(async () => {
   await vscode.workspace.getConfiguration('dtlReader').update('wordCountTimelines', undefined, vscode.ConfigurationTarget.Workspace);
   const everything = wordCount.countFiles(await wordCount.readGameTimelines(), null);
   check('whole game: all timelines add up to more than one', everything.words > total.words, everything.words);
+  const picked = await wordCount.readTimelines(['res://timelines/writing.dtl', 'res://timelines/test_timeline.dtl']);
+  const pickedTotal = wordCount.countFiles(picked, null);
+  const settingAfter = vscode.workspace.getConfiguration('dtlReader').inspect('wordCountTimelines');
+  check('selected .dtl: the two picked timelines counted, more than one alone; the whole game\'s setting untouched',
+    picked.size === 2 && pickedTotal.words > total.words && pickedTotal.words <= everything.words && settingAfter.workspaceValue === undefined,
+    { size: picked.size, words: pickedTotal.words, setting: settingAfter.workspaceValue });
   const commands = await vscode.commands.getCommands(true);
   check('the menu commands exist (click on the count, narrators picker)', commands.includes('dtlReader.wordCountDetails') && commands.includes('dtlReader.pickNarrators') && commands.includes('dtlReader.pickWordCountTimelines'));
 

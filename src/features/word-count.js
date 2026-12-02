@@ -246,11 +246,15 @@ function countedLines(editor) {
 }
 
 /**
- * The word count's menu (a click on the status bar): every language of the
- * project's translations with its count, the chosen one's details, and the
- * characters counted as narration. Picking a language shows its details.
+ * The word count's menu (a click on the status bar): the scope (this
+ * timeline, the whole game, timelines selected just for now), every language
+ * of the project's translations with its count, the chosen one's details, and
+ * the settings. Picking a language shows its details.
+ *
+ * @param {{scope?: string, chosen?: string, selected?: {files: Map<string, string[]>}}} [start]
+ *   how to open it again after a pick list (the scope, the language, the selected timelines)
  */
-async function showWordCountDetails() {
+async function showWordCountDetails(start = {}) {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'dtl') { return; }
   const state = require('../state');
@@ -258,17 +262,21 @@ async function showWordCountDetails() {
   const knownOriginal = translations.getOriginalLocale();
   const original = knownOriginal || 'original';
   const languages = [original, ...(state.cachedTranslationLocales || []).filter(locale => locale !== original)];
-  let chosen = translations.getTranslationLanguage() || original;
+  let chosen = start.chosen && languages.includes(start.chosen) ? start.chosen : translations.getTranslationLanguage() || original;
   const { lines, selection } = countedLines(editor);
-  // The scope: this timeline (or its selection), or the whole game (the chosen timelines).
-  let scope = 'timeline';
+  // The scope: this timeline (or its selection), the whole game (the timelines
+  // of dtlReader.wordCountTimelines), or timelines selected just for now.
+  let scope = start.scope || 'timeline';
   let game = null; // {files: Map<resPath, string[]>}, read when first shown
+  const selected = start.selected || null; // the "Selected .dtl" timelines, read
+  if (scope === 'selected' && !selected) { scope = 'timeline'; }
+  if (scope === 'game') { game = { files: await readGameTimelines() }; }
   const cache = new Map();
   const countFor = locale => {
     const key = `${scope}|${locale}`;
     if (!cache.has(key)) {
       const language = locale === original ? null : locale;
-      cache.set(key, scope === 'game' ? countFiles(game.files, language) : countLines(lines, language));
+      cache.set(key, scope === 'game' ? countFiles(game.files, language) : scope === 'selected' ? countFiles(selected.files, language) : countLines(lines, language));
     }
     return cache.get(key);
   };
@@ -282,6 +290,8 @@ async function showWordCountDetails() {
     const items = [{ label: 'Count', kind: vscode.QuickPickItemKind.Separator }];
     items.push({ label: `${scope === 'timeline' ? '$(circle-filled)' : '$(circle-outline)'} This timeline${selection ? ' (selection)' : ''}`, scope: 'timeline' });
     items.push({ label: `${scope === 'game' ? '$(circle-filled)' : '$(circle-outline)'} Whole game`, description: `${gameSize} timeline${gameSize === 1 ? '' : 's'}`, scope: 'game' });
+    const selectedSize = selected ? selected.files.size : 0;
+    items.push({ label: `${scope === 'selected' ? '$(circle-filled)' : '$(circle-outline)'} Selected .dtl...`, description: selected ? `${selectedSize} timeline${selectedSize === 1 ? '' : 's'}, just for now (pick again to change)` : 'choose timelines to count, without changing the whole game', scope: 'selected' });
     items.push({ label: 'Languages', kind: vscode.QuickPickItemKind.Separator });
     for (const locale of languages) {
       const c = locale === chosen ? counts : countFor(locale);
@@ -295,7 +305,8 @@ async function showWordCountDetails() {
         locale,
       });
     }
-    items.push({ label: `${chosen} - ${scope === 'game' ? `whole game (${game.files.size} timelines)` : selection ? 'selection' : 'this timeline'}`, kind: vscode.QuickPickItemKind.Separator });
+    const scopeName = scope === 'game' ? `whole game (${game.files.size} timelines)` : scope === 'selected' ? `selected (${selected.files.size} timeline${selected.files.size === 1 ? '' : 's'})` : selection ? 'selection' : 'this timeline';
+    items.push({ label: `${chosen} - ${scopeName}`, kind: vscode.QuickPickItemKind.Separator });
     const row = (label, value) => items.push({ label, description: value, info: true });
     row('$(comment-discussion) Dialogue', `${format(counts.byKind.dialogue.lines)} lines · ${format(counts.byKind.dialogue.words)} words`);
     row('$(book) Narration', `${format(counts.byKind.narration.lines)} lines · ${format(counts.byKind.narration.words)} words`);
@@ -311,7 +322,7 @@ async function showWordCountDetails() {
     const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
     items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
     quickPick.items = items;
-    const where = scope === 'game' ? 'the whole game' : selection ? 'the selection' : 'this timeline';
+    const where = scope === 'game' ? 'the whole game' : scope === 'selected' ? 'the selected timelines' : selection ? 'the selection' : 'this timeline';
     quickPick.title = `What the player reads in ${where}: ${format(counts.words)} words in ${chosen}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
     quickPick.placeholder = 'Pick a language to see its details';
   };
@@ -320,6 +331,15 @@ async function showWordCountDetails() {
     const picked = quickPick.selectedItems[0];
     if (!picked) { return; }
     if (picked.locale) { chosen = picked.locale; build(); return; }
+    if (picked.scope === 'selected') {
+      // Always opens the pick list: the first time to choose, then to change the choice.
+      const before = { scope, chosen, selected };
+      quickPick.hide();
+      const paths = await pickSelectedTimelines(editor.document);
+      if (!paths) { await showWordCountDetails(before); return; } // cancelled: back as it was
+      await showWordCountDetails({ scope: 'selected', chosen, selected: { files: await readTimelines(paths) } });
+      return;
+    }
     if (picked.scope) {
       if (picked.scope === 'game' && !game) {
         quickPick.busy = true;
@@ -368,6 +388,17 @@ function gameTimelinePaths() {
  * @returns {Promise<Map<string, string[]>>} res path -> lines
  */
 async function readGameTimelines() {
+  return readTimelines(gameTimelinePaths());
+}
+
+/**
+ * Timelines, read: an open one as it is in its editor (unsaved changes
+ * count), the others from disk.
+ *
+ * @param {string[]} resPaths
+ * @returns {Promise<Map<string, string[]>>} res path -> lines
+ */
+async function readTimelines(resPaths) {
   const project = require('../project');
   const open = new Map();
   for (const document of vscode.workspace.textDocuments) {
@@ -375,7 +406,7 @@ async function readGameTimelines() {
     if (resPath) { open.set(resPath.toLowerCase(), syntax.documentLines(document)); }
   }
   const files = new Map();
-  for (const resPath of gameTimelinePaths()) {
+  for (const resPath of resPaths) {
     if (open.has(resPath.toLowerCase())) { files.set(resPath, open.get(resPath.toLowerCase())); continue; }
     try { files.set(resPath, Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8').split(/\r?\n/)); } catch (error) { /* unreadable: left out */ }
   }
@@ -416,6 +447,31 @@ async function pickGameTimelines() {
   await config.update('wordCountTimelines', value, vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
 }
 
+/** The "Selected .dtl" choice, kept until VS Code closes (never saved in the settings). @type {string[]} */
+let lastSelected = [];
+
+/**
+ * Choose timelines to count just for now ("Selected .dtl"): not saved, so the
+ * whole game's list (dtlReader.wordCountTimelines) stays as it is. Opens with
+ * the last choice ticked, or the current timeline the first time.
+ *
+ * @param {vscode.TextDocument} document the current timeline
+ * @returns {Promise<string[] | undefined>} the res paths, or undefined when cancelled
+ */
+async function pickSelectedTimelines(document) {
+  const all = allTimelinePaths();
+  if (all.length === 0) { vscode.window.showInformationMessage('DTL Reader: no .dtl file in this project.'); return undefined; }
+  const current = require('../project').toResPath(document.uri);
+  const ticked = new Set((lastSelected.length > 0 ? lastSelected : [current]).filter(Boolean).map(path => path.toLowerCase()));
+  const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: ticked.has(resPath.toLowerCase()) })), {
+    canPickMany: true, matchOnDescription: true, title: 'Timelines to count, just for now', placeHolder: 'Not saved: the whole game\'s list stays as it is',
+  });
+  if (!picked) { return undefined; }
+  if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline to count.'); return undefined; }
+  lastSelected = picked.map(item => item.resPath);
+  return lastSelected;
+}
+
 /** Choose the characters counted as narration (dtlReader.narratorCharacters), from the project's. */
 async function pickNarrators() {
   const state = require('../state');
@@ -437,6 +493,7 @@ Object.assign(module.exports, {
   pickNarrators,
   pickGameTimelines,
   gameTimelinePaths,
+  readTimelines,
   readGameTimelines,
   countFiles,
   readableText,
