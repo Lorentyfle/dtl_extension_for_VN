@@ -1,6 +1,7 @@
 # Changelog
 ## [2.7.0]
 - **Block closings, less strict:** an end tag closes its block in either spelling, `end_x` or `endx` (`## @endmachine` closes `## @machine` even when the addon declares `end_machine`). Regions close with `## @end_region`, `## @endregion`, `#endregion` or `#end_region`.
+- **`dtl_syntax.json` next to each Dialogic extension:** it is also read in any subfolder of Dialogic's extensions folder (`dialogic_additions/Clothes/dtl_syntax.json`, next to its `index.gd`), including an extensions folder outside `res://addons/` (`dialogic/extensions_folder`). A change to any of them is picked up at once.
 
 ## [2.6.0]
 - **Comment tags** an addon declares in its `dtl_syntax.json` (`"comment_tags"`): `## @chapter`, `## @flashback`... are coloured, suggested after `## @`, documented on hover, and checked: an unknown tag, a tag above the wrong kind of line (`above`) or outside its block (`inside`), its arguments by role (an unknown variable...). The reader's own `## @not_dead` silences `deadBranch`.

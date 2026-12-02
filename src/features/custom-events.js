@@ -24,6 +24,9 @@ const project = require('../project');
 /** Names of the custom events currently in DTL_ENTRIES. @type {string[]} */
 let customEventNames = [];
 
+/** Dialogic's extensions folder (project.godot dialogic/extensions_folder), ending with "/". */
+let extensionsFolder = 'res://addons/dialogic_additions/';
+
 /**
  * Parse a custom event script into a DTL_ENTRIES entry (plus its parameter
  * values), from what Dialogic reads: `event_name`, `event_description`,
@@ -138,6 +141,7 @@ async function refreshCustomEvents(dialogicSection) {
   if (!state.projectRootUri) { await require('./dialogic-project').refreshDialogicProjectData(''); await require('./addon-syntax').refreshAddonSyntax(); return; }
   const folderMatch = dialogicSection.match(/(?:^|\n)extensions_folder\s*=\s*"([^"]*)"/);
   const folder = (folderMatch ? folderMatch[1] : 'res://addons/dialogic_additions/').replace(/\/?$/, '/');
+  extensionsFolder = folder;
   for (const resPath of state.cachedResourcePaths) {
     if (!resPath.startsWith(folder) || !resPath.toLowerCase().endsWith('.gd')) { continue; }
     let parsed;
@@ -404,6 +408,7 @@ function updateCustomEventDecorations(editor) {
 }
 
 Object.assign(module.exports, {
+  dialogicExtensionsFolder: () => extensionsFolder,
   parseCustomEventScript,
   refreshCustomEvents,
   refreshIds,

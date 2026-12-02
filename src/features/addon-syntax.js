@@ -19,7 +19,10 @@ const dialogicLines = require('../timeline/dialogic-lines');
 //      ## @dtl_values channel dialogic.audio_channels
 //    The parts are named after keys of get_shortcode_parameters() when there
 //    are some, so their docs, defaults and "value" suggestions are reused.
-// 2. A `dtl_syntax.json` in any addon folder (res://addons/<addon>/dtl_syntax.json):
+// 2. A `dtl_syntax.json` in any addon folder (res://addons/<addon>/dtl_syntax.json),
+//    or anywhere in Dialogic's extensions folder (2.7.0: next to an extension's
+//    index.gd, e.g. dialogic_additions/Clothes/dtl_syntax.json, also when
+//    dialogic/extensions_folder is outside res://addons/):
 //      { "events": { "id_audio": { "line": "id_audio {channel} {id} [options]",
 //                                  "roles": {"channel": "kind", "id": "id"},
 //                                  "values": {"channel": {"from": "dialogic.audio_channels"},
@@ -136,6 +139,19 @@ function parseLineSyntax(line) {
  * addons' dtl_syntax.json files, which win. Updates the line-start claims
  * (dialogic-lines.js) and the reserved keywords (a line event isn't text).
  */
+/**
+ * Whether a project file is a dtl_syntax.json the reader reads: directly in
+ * an addon's folder, or anywhere in Dialogic's extensions folder.
+ *
+ * @param {string} resPath
+ * @param {string} extensionsFolder - ending with "/"
+ */
+function isSyntaxFile(resPath, extensionsFolder) {
+  if (!/\/dtl_syntax\.json$/i.test(resPath)) { return false; }
+  if (/^res:\/\/addons\/[^/]+\/dtl_syntax\.json$/i.test(resPath)) { return true; }
+  return !!extensionsFolder && resPath.startsWith(extensionsFolder); // case-sensitive, like the extensions' scripts (custom-events.js)
+}
+
 async function refreshAddonSyntax() {
   for (const keyword of lineEvents.keys()) { syntax.RESERVED_LINE_KEYWORDS.delete(keyword); }
   for (const keyword of lineEvents.keys()) {
@@ -162,10 +178,12 @@ async function refreshAddonSyntax() {
     }
   }
 
-  // 2. dtl_syntax.json files of the addons (they win).
+  // 2. dtl_syntax.json files of the addons and of Dialogic's extensions (they win).
   if (state.projectRootUri) {
-    for (const resPath of state.cachedResourcePaths) {
-      if (!/^res:\/\/addons\/[^/]+\/dtl_syntax\.json$/i.test(resPath)) { continue; }
+    const extensionsFolder = require('./custom-events').dialogicExtensionsFolder();
+    // Sorted: when two files declare the same name, the same one always wins (the later path).
+    const files = state.cachedResourcePaths.filter(resPath => isSyntaxFile(resPath, extensionsFolder)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const resPath of files) {
       let parsed;
       try { parsed = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8')); } catch (error) { continue; }
       if (!parsed || typeof parsed !== 'object') { continue; }
@@ -710,6 +728,7 @@ Object.assign(module.exports, {
   parseLineSyntax,
   parseLineEvent,
   refreshAddonSyntax,
+  isSyntaxFile,
   collectRoleRanges,
   pushRoleTokens,
   updateRoleDecorations,

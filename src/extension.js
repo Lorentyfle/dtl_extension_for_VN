@@ -108,7 +108,7 @@ function activate(context) {
   const onIdsChanged = uri => {
     if (customEvents.isIdsFile(uri)) { customEvents.refreshIds().then(problems.refreshAllDiagnostics); }
     // 2.4.0: an addon's syntax description changed: re-read the custom events (and the descriptions).
-    if (/[\\/]addons[\\/][^\\/]+[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.refreshProjectGodotData(); }
+    if (/[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.refreshProjectGodotData(); } // an addon's or an extension's (any folder)
   };
   idsWatcher.onDidChange(onIdsChanged);
   idsWatcher.onDidCreate(onIdsChanged);

@@ -147,7 +147,7 @@ Many custom events take an id: an item, an achievement, a background. A JSON fil
 
 ## Teaching DTL Reader your addon's syntax
 
-Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`) tells the reader how to read those. Every part is optional:
+Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`), or next to a Dialogic extension in any subfolder of the extensions folder (`res://addons/dialogic_additions/<extension>/dtl_syntax.json`, or wherever `dialogic/extensions_folder` points), tells the reader how to read those. Every part is optional:
 
 | Part | What it is for |
 |---|---|
