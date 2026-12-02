@@ -1428,7 +1428,7 @@
           "dtlReader.commentTags": {
             "type": "object",
             "default": {},
-            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"machine\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\"}, \"hide\": {\"faded\": false, \"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar. By default, the addon's dtl_syntax.json `show` decides.",
+            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"machine\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\"}, \"hide\": {\"faded\": false, \"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar, `style` sets its style (`solid`, `dashed`, `dotted`, `double`, `trail`). By default, the addon's dtl_syntax.json `show` decides.",
             "order": 87
           },
           "dtlReader.blockBars": {
@@ -1471,6 +1471,42 @@
             "default": [],
             "markdownDescription": "Your own tags used inside dialogue lines that are not BBCode needing a closer (`[clue]`, `[shake]`...): never reported as an unclosed balise. The project's own Dialogic text effects and modifiers (`_get_text_effects()` / `_get_text_modifiers()`) and an addon's dtl_syntax.json `\"text_tags\"` are found by themselves.",
             "order": 89
+          },
+          "dtlReader.blockBarStyle": {
+            "type": "string",
+            "enum": [
+              "byDepth",
+              "colorsFirst",
+              "solid",
+              "dashed",
+              "dotted",
+              "double",
+              "trail"
+            ],
+            "default": "byDepth",
+            "enumDescriptions": [
+              "Each nesting depth its own style: solid, then dashed, dotted, double, trail",
+              "Solid while the colours tell nested blocks apart; a block the same colour as one it is inside (a region in a region, more nested tags than colours) takes the next style",
+              "One solid line",
+              "One dash per line",
+              "Two dots per line",
+              "Two thin parallel lines",
+              "A soft band with a thin line inside"
+            ],
+            "markdownDescription": "The style of the gutter bars beside block tags' blocks. Corners stay solid. A tag can force its own (`dtlReader.commentTags`: `{\"region\": {\"style\": \"dashed\"}}`, or `\"style\"` in its dtl_syntax.json `show`).",
+            "order": 89
+          },
+          "dtlReader.commentMarkers": {
+            "type": "object",
+            "default": {},
+            "markdownDescription": "The words coloured in `#` comment lines, in Godot's three groups, and their colours. Defaults (Godot's): `critical` ALERT, ATTENTION, CAUTION, CRITICAL, DANGER, SECURITY (`#E06C75`); `warning` BUG, DEPRECATED, FIXME, HACK, TASK, TBD, TODO, WARNING (`#E5C07B`); `notice` INFO, NOTE, NOTICE, TEST, TESTING (`#98C379`). Example: `{\"warning\": {\"words\": [\"TODO\", \"FIXME\", \"LATER\"], \"color\": \"#FFB000\"}}`.",
+            "order": 91
+          },
+          "dtlReader.wordCount": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show, beside Ln/Col, the words the player reads in the timeline (dialogue, narration, choices; a `{variable}` is one word; the translation language's text in translation mode) and the lines shown in the game. With a selection: \"x of y words\". The tooltip gives the details.",
+            "order": 92
           }
         }
       },

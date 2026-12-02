@@ -270,6 +270,11 @@ The glossary files `project.godot` lists (`dialogic/glossary/glossary_files`) op
 
 To keep the language another extension gives `.tres` files instead, turn off `dtlReader.glossary.ownLanguage`, then reopen the file. Its colour swatches, entry colours, hover and the translation check stay.
 
+## Writing aids
+
+- **Word count**, beside Ln/Col: the words the player reads in the timeline and the lines shown in the game, like a word processor's count. Only what is shown counts: dialogue, narration and choice texts, without speaker names, commands, comments, BBCode, text effects or `#id`; a `{variable}` is one word; each letter of Chinese, Japanese or Korean is one word. Select some lines for "x of y words". In translation mode, it counts the chosen language's text (and says how many lines aren't translated yet). Hover it for the details: lines and words per kind, text boxes (`[n]` starts a new one), characters, reading time, words per speaker.
+- **Comment markers**: `# TODO`, `FIXME`, `NOTE`... are coloured like in Godot's script editor (critical in red, warning in yellow, notice in green), with a mark in the scrollbar to find what's left to change.
+
 ## Navigation and outline
 
 - **Ctrl+Click** (or F12) to open what a name refers to:
@@ -435,6 +440,9 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.commentTags` | `{}` | A block tag's look, by tag: `{"machine": {"background": "#7f5af018", "gutter": "#B48EFF"}, "hide": {"faded": false, "bar": false}}` |
 | `dtlReader.blockBars` | on | Show the gutter bars beside block tags' blocks |
 | `dtlReader.textTags` | `[]` | Your own tags used in dialogue lines that never close (`[clue]`), so they aren't reported as unclosed. The project's Dialogic text effects and an addon's `"text_tags"` are found by themselves |
+| `dtlReader.blockBarStyle` | `byDepth` | The gutter bars' style: `byDepth` (each nesting depth its own), `colorsFirst` (solid until colours repeat), or `solid`, `dashed`, `dotted`, `double`, `trail` for all |
+| `dtlReader.commentMarkers` | Godot's | The words coloured in comments (TODO, FIXME, NOTE...) in three groups, and their colours |
+| `dtlReader.wordCount` | on | The word and line count beside Ln/Col |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |

@@ -261,9 +261,36 @@ function activate(context) {
     vscode.commands.registerCommand('dtlReader.addTranslationKeys', commentTags.addTranslationKeys),
     vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
     vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),
-    vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'dtl') { vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentTags.scheduleBlockDecorations); } }),
-    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document.languageId !== 'dtl') { return; }
+      // Lines added or removed: redraw at once, or a new line inside a block shows no bar for a moment.
+      const linesMoved = event.contentChanges.some(change => /[\r\n]/.test(change.text) || change.range.start.line !== change.range.end.line);
+      vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(linesMoved ? commentTags.updateBlockDecorations : commentTags.scheduleBlockDecorations);
+    }),
+    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
   );
+  // 2.6.0: TODO / FIXME / NOTE... in comments (Godot's comment markers), and the word count.
+  const commentMarkers = require('./features/comment-markers');
+  const wordCount = require('./features/word-count');
+  const refreshMarkers = () => vscode.window.visibleTextEditors.forEach(commentMarkers.updateMarkerDecorations);
+  let markersPending = null;
+  wordCount.createWordCountItem(context);
+  context.subscriptions.push(
+    vscode.window.onDidChangeVisibleTextEditors(refreshMarkers),
+    vscode.window.onDidChangeActiveTextEditor(() => wordCount.updateWordCount()),
+    vscode.window.onDidChangeTextEditorSelection(event => { if (event.textEditor.document.languageId === 'dtl') { wordCount.scheduleWordCount(); } }),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document.languageId !== 'dtl') { return; }
+      wordCount.scheduleWordCount();
+      clearTimeout(markersPending);
+      markersPending = setTimeout(() => vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentMarkers.updateMarkerDecorations), 150);
+    }),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('dtlReader.commentMarkers')) { commentMarkers.resetMarkerDecorations(); refreshMarkers(); }
+      if (event.affectsConfiguration('dtlReader.wordCount') || event.affectsConfiguration('dtlReader.translation')) { wordCount.updateWordCount(); }
+    })
+  );
+  refreshMarkers();
   // 2.6.0: the project's own in-text tags (issue #3).
   const textTags = require('./features/text-tags');
   context.subscriptions.push(

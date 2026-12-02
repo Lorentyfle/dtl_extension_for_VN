@@ -721,7 +721,8 @@ function lookOf(block, cache = null) {
   const show = { ...(block.definition.show || {}), ...settings };
   const color = value => (typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : '');
   const barsOn = config.get('blockBars', true) !== false;
-  const look = { background: color(show.background), bar: barsOn && show.bar !== false ? color(show.gutter) || paletteColor(block.name) : '', faded: show.faded === true };
+  const style = BAR_STYLES.includes(show.style) ? show.style : '';
+  const look = { background: color(show.background), bar: barsOn && show.bar !== false ? color(show.gutter) || paletteColor(block.name) : '', faded: show.faded === true, style };
   if (cache) { cache.set(block.name, look); }
   return look;
 }
@@ -745,24 +746,65 @@ function blockBarsByLine(blocks, lineCount) {
   // bar never jumps sideways where an inner block starts or ends.
   const nested = new Set();
   const lanes = new Map();
+  const outersOf = new Map();
   const active = [];
   for (const block of shown) {
     while (active.length > 0 && active[active.length - 1].endLine < block.line) { active.pop(); }
     if (active.length > 0) { nested.add(block); active.forEach(outer => nested.add(outer)); }
     lanes.set(block, active.length);
+    outersOf.set(block, [...active]);
     active.push(block);
   }
   const alone = tagColor();
+  const colors = new Map();
+  const styles = new Map();
   for (const block of shown) {
-    const look = { ...lookOf(block, looks) };
-    look.bar = nested.has(block) ? look.bar : alone;
+    const look = lookOf(block, looks);
+    colors.set(block, nested.has(block) ? look.bar : alone);
+    // Outer blocks first (shown is sorted by start line): an inner block's style can look at its outers'.
+    const outers = outersOf.get(block).map(outer => ({ color: colors.get(outer), style: styles.get(outer) }));
+    styles.set(block, barStyle(look.style, lanes.get(block), colors.get(block), outers));
+  }
+  for (const block of shown) {
     const end = Math.max(block.line, Math.min(block.endLine, lineCount - 1));
     for (let line = block.line; line <= end; line++) {
       const at = block.line === end ? 'single' : line === block.line ? 'start' : line === end ? 'end' : 'middle';
-      out[line].push({ color: look.bar, at, lane: lanes.get(block) });
+      out[line].push({ color: colors.get(block), at, lane: lanes.get(block), style: styles.get(block) });
     }
   }
   return out;
+}
+
+/** The bar styles, and the order "byDepth" gives them (outermost first). */
+const BAR_STYLES = ['solid', 'dashed', 'dotted', 'double', 'trail'];
+
+/**
+ * A bar's style: its tag's own ("style" in dtl_syntax.json show, or
+ * dtlReader.commentTags), else dtlReader.blockBarStyle:
+ *   - "byDepth" (the default): each nesting depth the next style (solid,
+ *     dashed, dotted, double, trail), so nested blocks are told apart even in one colour;
+ *   - "colorsFirst": solid while the colours tell the nested blocks apart;
+ *     a block with the same colour as a block it is inside (a region in a
+ *     region, more nested tags than colours) takes the first style none of
+ *     them uses;
+ *   - one style for every bar.
+ *
+ * @param {string} own - the tag's style, '' for none
+ * @param {number} lane - the block's nesting depth
+ * @param {string} [color] - its bar's colour (for colorsFirst)
+ * @param {{color: string, style: string}[]} [outers] - the blocks it is inside, outermost first (for colorsFirst)
+ * @returns {string}
+ */
+function barStyle(own, lane, color = '', outers = []) {
+  if (own) { return own; }
+  const chosen = vscode.workspace.getConfiguration('dtlReader').get('blockBarStyle', 'byDepth');
+  if (BAR_STYLES.includes(chosen)) { return chosen; }
+  if (chosen === 'colorsFirst') {
+    const taken = new Set(outers.filter(outer => outer.color === color).map(outer => outer.style));
+    if (taken.size === 0) { return 'solid'; }
+    return BAR_STYLES.find(style => !taken.has(style)) || BAR_STYLES[(lane || 0) % BAR_STYLES.length];
+  }
+  return BAR_STYLES[(lane || 0) % BAR_STYLES.length];
 }
 
 /** The bars' picture is this many times taller than wide (see barsIcon). */
@@ -791,14 +833,36 @@ function barsIcon(bars) {
   const top = middle - 4;    // a block's first line: the corner, then down
   const bottom = middle + 4; // its last line: down, then the corner
   const full = BAR_ICON_HEIGHT + 1;
+  const stroke = (d, color, width = 1.8, extra = '') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${extra}/>`;
+  // The vertical part of a bar, from y1 to y2, in its style. Dashes and dots are
+  // placed around the line's middle (one dash, two dots per line), so they stay
+  // evenly spaced whatever the gutter's shape.
+  const vertical = (x, y1, y2, color, style) => {
+    if (y2 <= y1) { return ''; }
+    switch (style) {
+      case 'dashed': {
+        const a = Math.max(y1, middle - 6);
+        const b = Math.min(y2, middle + 6);
+        return b > a ? stroke(`M${x} ${a} V${b}`, color) : '';
+      }
+      case 'dotted':
+        return [middle - 5, middle + 5].filter(y => y >= y1 && y <= y2).map(y => `<circle cx="${x}" cy="${y}" r="1.15" fill="${color}"/>`).join('');
+      case 'double':
+        return stroke(`M${x - 0.9} ${y1} V${y2}`, color, 0.8) + stroke(`M${x + 0.9} ${y1} V${y2}`, color, 0.8);
+      case 'trail':
+        return stroke(`M${x} ${y1} V${y2}`, color, 3.2, ' stroke-opacity="0.28"') + stroke(`M${x} ${y1} V${y2}`, color, 1);
+      default:
+        return stroke(`M${x} ${y1} V${y2}`, color);
+    }
+  };
   const parts = bars.map(bar => {
     const x = 2 + Math.min(bar.lane || 0, MAX_BARS - 1) * step;
-    let path;
-    if (bar.at === 'start') { path = `M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${full}`; }
-    else if (bar.at === 'end') { path = `M${x} -1 V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`; }
-    else if (bar.at === 'single') { path = `M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`; }
-    else { path = `M${x} -1 V${full}`; }
-    return `<path d="${path}" fill="none" stroke="${bar.color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const style = bar.style || 'solid';
+    // The corners are always solid: they show where a block starts and ends.
+    if (bar.at === 'start') { return stroke(`M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius}`, bar.color) + vertical(x, top + radius, full, bar.color, style); }
+    if (bar.at === 'end') { return vertical(x, -1, bottom - radius, bar.color, style) + stroke(`M${x} ${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`, bar.color); }
+    if (bar.at === 'single') { return stroke(`M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`, bar.color); }
+    return vertical(x, -1, full, bar.color, style);
   });
   return vscode.Uri.parse(`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="${BAR_ICON_HEIGHT}" viewBox="0 0 16 ${BAR_ICON_HEIGHT}">${parts.join('')}</svg>`)}`);
 }
@@ -833,7 +897,7 @@ function updateBlockDecorations(editor) {
   // One decoration type per distinct bar picture (a line holds one gutter icon).
   blockBarsByLine(blocks, lines.length).forEach((bars, line) => {
     if (bars.length === 0) { return; }
-    const signature = bars.map(bar => `${bar.color}${bar.at[0]}${bar.lane}`).join('|');
+    const signature = bars.map(bar => `${bar.color}${bar.at[0]}${bar.lane}${bar.style}`).join('|');
     add(`bars:${signature}`, { gutterIconPath: barsIcon(bars), gutterIconSize: 'cover' }, new vscode.Range(line, 0, line, 0));
   });
   for (const [key, type] of decorationTypes) { if (!byKey.has(key)) { editor.setDecorations(type, []); } }
@@ -1178,6 +1242,8 @@ Object.assign(module.exports, {
   scheduleBlockDecorations,
   resetBlockDecorations,
   blockBarsByLine,
+  barStyle,
+  BAR_STYLES,
   tagColor,
   outlineBlocks,
   provideCommentTagHover,
