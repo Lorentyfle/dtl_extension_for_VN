@@ -87,10 +87,23 @@ const LINES2 = [
 ];
 exports.LINES2 = LINES2;
 
+// 2.7.0: an addon block tag closed with the other spelling (endmachine for end_machine).
+const LINES3 = [
+  '## @machine Lenient',     // 0  0-3
+  '## @output Global.hearts', // 1 inside the machine
+  'set {Global.hearts} = 1', // 2
+  '## @endmachine',          // 3  closes it
+  '## @hide',                // 4  4-6
+  'TestCharacter: h',        // 5
+  '## @endhide',             // 6
+];
+exports.LINES3 = LINES3;
+
 exports.prepare = root => {
   const at = (...parts) => path.join(root, ...parts);
   fs.mkdirSync(at('addons', 'story_map'), { recursive: true });
   fs.writeFileSync(at('addons', 'story_map', 'dtl_syntax.json'), JSON.stringify(SYNTAX, null, 2));
   fs.writeFileSync(at('timelines', 'tags.dtl'), LINES.join('\n') + '\n');
   fs.writeFileSync(at('timelines', 'review.dtl'), LINES2.join('\n') + '\n');
+  fs.writeFileSync(at('timelines', 'lenient.dtl'), LINES3.join('\n') + '\n');
 };

@@ -39,6 +39,23 @@ exports.run = suite(async () => {
   const hovers = (await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, new vscode.Position(5, 3))) || [];
   const hoverText = hovers.map(h => h.contents.map(c => (typeof c === 'string' ? c : c.value)).join(' ')).join(' ');
   check('hover on a Godot #endregion line: written #region, its range exactly "#endregion"', hovers.length > 0 && /^\s*```dtl\s+#region /.test(hoverText) && hovers[0].range.end.character - hovers[0].range.start.character === 10, { hoverText, range: hovers[0] && hovers[0].range });
+  // 2.7.0: end_region / endregion, with # or ## @, all close a region.
+  const closingsUri = at('timelines', 'closings.dtl');
+  const closingLines = (await vscode.workspace.openTextDocument(closingsUri)).getText().split(/\r?\n/);
+  const closed = tags.scanTimeline(closingLines).blocks.map(block => `${block.line}-${block.closeLine}`);
+  check('every closing spelling closes its region (0-2 #end_region, 3-5 ## @endregion, 6-8, 9-11)', ['0-2', '3-5', '6-8', '9-11'].every(b => closed.includes(b)), closed);
+  await open(closingsUri);
+  await waitFor(() => vscode.languages.getDiagnostics(closingsUri).some(d => d.code === 'regionBlock'));
+  const closingProblems = vscode.languages.getDiagnostics(closingsUri).map(d => ({ code: d.code, line: d.range.start.line, message: d.message, end: d.range.end.character }));
+  const at12 = closingProblems.find(p => p.line === 12);
+  const at13 = closingProblems.find(p => p.line === 13);
+  check('the extra #end_region (12) closes nothing, named as written and underlined whole; #region E (13) never closed, underlined "#region"',
+    closingProblems.length === 2 && !!at12 && at12.message.startsWith('#end_region closes nothing') && at12.end === 11 && !!at13 && at13.end === 7, closingProblems);
+  const endTyped = await (async () => ((await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', closingsUri, new vscode.Position(14, 5))) || { items: [] }).items.map(labelOf))();
+  check('"#end_" suggests endregion E', endTyped.includes('endregion E'), endTyped);
+  const hashOnly = tags.commentTagRoleRanges(['#region Only hashes', 'TestCharacter: x', '#end_region']);
+  check('a file with only # region lines is coloured (#region 7, #end_region 11)', hashOnly.some(r => r.line === 0 && r.length === 7) && hashOnly.some(r => r.line === 2 && r.length === 11), hashOnly);
+  await open(uri);
   const godot = await completion(20, 1);
   check('# suggests region and "endregion Never closed"', godot.includes('region') && godot.includes('endregion Never closed'), godot);
   const tagged = await completion(21, 4, '@');

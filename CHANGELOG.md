@@ -1,4 +1,7 @@
 # Changelog
+## [2.7.0]
+- **Block closings, less strict:** an end tag closes its block in either spelling, `end_x` or `endx` (`## @endmachine` closes `## @machine` even when the addon declares `end_machine`). Regions close with `## @end_region`, `## @endregion`, `#endregion` or `#end_region`.
+
 ## [2.6.0]
 - **Comment tags** an addon declares in its `dtl_syntax.json` (`"comment_tags"`): `## @chapter`, `## @flashback`... are coloured, suggested after `## @`, documented on hover, and checked: an unknown tag, a tag above the wrong kind of line (`above`) or outside its block (`inside`), its arguments by role (an unknown variable...). The reader's own `## @not_dead` silences `deadBranch`.
 - **Block tags** (`"block"`: `## @machine` ... `## @end_machine`): they fold, show in the outline (nested), get a rounded bracket in the gutter (one lane per nesting level, unbroken from line to line, its corners on the block's first and last line; the tag colour for a block alone, one colour per tag when nested), a light background, a faded look for hidden parts, and on the closing line what it closes. A block left open is an error, ends at the next one (`until_next`) or covers the line below (`attached`), as the tag says. `dtlReader.commentTags` and `dtlReader.blockBars` change the look.

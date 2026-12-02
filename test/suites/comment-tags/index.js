@@ -76,4 +76,14 @@ exports.run = suite(async () => {
   check('a label section folds even when its first line is indented (18-24, to the next label)', reviewFolds.some(fold => fold.start === 18 && fold.end === 24), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
   const tail = reviewDiagnostics.filter(d => d.line >= 21);
   check('with an addon region: #region / #endregion keep the built-in one, and an addon end tag may repeat its id (no problem on lines 21-26)', tail.length === 0, tail);
+
+  // ---- 2.7.0: the other end spelling closes an addon block too
+  const lenient = at('timelines', 'lenient.dtl');
+  const lenientLines = (await vscode.workspace.openTextDocument(lenient)).getText().split(/\r?\n/);
+  const lenientBlocks = commentTags.scanTimeline(lenientLines).blocks.map(block => `${block.name}@${block.line}-${block.closeLine}`);
+  check('## @endmachine closes @machine (declared end_machine), ## @endhide closes @hide', lenientBlocks.includes('machine@0-3') && lenientBlocks.includes('hide@4-6'), lenientBlocks);
+  await open(lenient);
+  await sleep(1500);
+  const lenientProblems = vscode.languages.getDiagnostics(lenient).map(d => ({ code: d.code, line: d.range.start.line, message: d.message }));
+  check('no problem in the leniently closed file (not unknown, not unclosed, @output inside)', lenientProblems.length === 0, lenientProblems);
 });
