@@ -1,7 +1,7 @@
 {
   "name": "dtl-reader",
   "displayName": "DTL Reader",
-  "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, translation tools and Play in Godot.",
+  "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, regions and word count, translation tools and Play in Godot.",
   "version": "2.7.0",
   "publisher": "lorentyfle",
   "license": "MIT",
@@ -24,7 +24,6 @@
   "categories": [
     "Programming Languages",
     "Linters",
-    "Snippets",
     "Themes"
   ],
   "keywords": [
@@ -41,6 +40,9 @@
     "translation",
     "localization",
     "word count",
+    "writing",
+    "regions",
+    "folding",
     "narrative",
     "interactive fiction",
     "story",
