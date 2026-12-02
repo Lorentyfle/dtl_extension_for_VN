@@ -27,7 +27,7 @@ const dialogicLines = require('../timeline/dialogic-lines');
 //                                  "docs": {"id": "The OST's id (IDs tab)."} },
 //                    "clothes": { "roles": {"character": "character"} } },
 //        "roles": { "machine": {"color": "#B48EFF", "like": "tag"} },
-//        "comment_tags": { ... } }   (read here, used from 2.6.0)
+//        "comment_tags": { ... } }   (features/comment-tags.js)
 // When both describe the same thing, the JSON wins.
 
 /**
@@ -84,8 +84,12 @@ const shortcodeRoles = new Map();
 const shortcodeValues = new Map();
 /** Roles added by addons: name -> {color, like}. @type {Map<string, {color: string, like: string}>} */
 const addonRoles = new Map();
-/** Comment tags declared by addons (used from 2.6.0): name -> description. @type {Map<string, object>} */
+/** Comment tags declared by addons (features/comment-tags.js): name -> description. @type {Map<string, object>} */
 const commentTags = new Map();
+/** In-text tags declared by addons (features/text-tags.js): name -> {closes, doc, source}. @type {Map<string, {closes: boolean, doc: string, source: string}>} */
+const textTags = new Map();
+/** The addons' "deadbranch" settings (diagnostics/dead-branch.js). @type {{external: string[], ignoreWriters: string[], source: string}[]} */
+const deadBranchSettings = [];
 /** The dtl_syntax.json files read, for the docs. @type {string[]} */
 let syntaxFiles = [];
 
@@ -143,6 +147,8 @@ async function refreshAddonSyntax() {
   shortcodeValues.clear();
   addonRoles.clear();
   commentTags.clear();
+  deadBranchSettings.length = 0;
+  textTags.clear();
   dialogicLines.customLineClaims.length = 0;
   syntaxFiles = [];
 
@@ -182,7 +188,14 @@ async function refreshAddonSyntax() {
         if (isPlainObject(role) && !ROLE_TOKEN_TYPES[name]) { addonRoles.set(name, { color: typeof role.color === 'string' ? role.color : '', like: typeof role.like === 'string' && ROLE_TOKEN_TYPES[role.like] ? role.like : 'string' }); }
       }
       for (const [name, tag] of Object.entries(isPlainObject(parsed.comment_tags) ? parsed.comment_tags : {})) {
-        if (isPlainObject(tag)) { commentTags.set(name, { ...tag, source: resPath }); }
+        if (isPlainObject(tag) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { commentTags.set(name, { ...tag, source: resPath }); }
+      }
+      for (const [name, tag] of Object.entries(isPlainObject(parsed.text_tags) ? parsed.text_tags : {})) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { textTags.set(name, { closes: isPlainObject(tag) && tag.closes === true, doc: isPlainObject(tag) && typeof tag.doc === 'string' ? tag.doc : `A tag of ${resPath}.`, source: resPath }); }
+      }
+      if (isPlainObject(parsed.deadbranch)) {
+        const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
+        deadBranchSettings.push({ external: strings(parsed.deadbranch.external), ignoreWriters: strings(parsed.deadbranch.ignore_writers), oldSaves: parsed.deadbranch.saves_from_old_versions === true, source: resPath });
       }
     }
   }
@@ -422,7 +435,8 @@ function valuesOf(source, document) {
  * @returns {{line: number, start: number, length: number, role: string}[]}
  */
 function collectRoleRanges(document) {
-  const out = [];
+  // The ## comment tags first: features/comment-tags.js.
+  const out = require('./comment-tags').commentTagRoleRanges(syntax.documentLines(document));
   if (lineEvents.size === 0 && shortcodeRoles.size === 0) { return out; }
   for (let line = 0; line < document.lineCount; line++) {
     const text = document.lineAt(line).text;
@@ -690,6 +704,8 @@ Object.assign(module.exports, {
   shortcodeValues,
   addonRoles,
   commentTags,
+  deadBranchSettings,
+  textTags,
   syntaxFiles: () => syntaxFiles,
   parseLineSyntax,
   parseLineEvent,

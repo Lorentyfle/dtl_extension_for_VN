@@ -65,6 +65,12 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   unquotedValue: 'error',
   inlineComment: 'error',
   textReadAsEvent: 'error',
+  commentTagUnknown: 'warning',
+  commentTagBlock: 'error',
+  regionBlock: 'warning',
+  commentTagPlacement: 'warning',
+  commentTagArgument: 'error',
+  deadBranch: 'off',
 };
 
 /** @type {Record<string, vscode.DiagnosticSeverity>} */
@@ -168,6 +174,8 @@ function updateDiagnostics(document) {
     ...valueChecks.findValueDiagnostics(document),
     ...require('../features/custom-events').findUnknownIdDiagnostics(document),
     ...require('../features/addon-syntax').findLineEventDiagnostics(document),
+    ...require('../features/comment-tags').findCommentTagDiagnostics(document),
+    ...require('./dead-branch').findDeadBranchDiagnostics(document),
   ];
 
   state.diagnosticCollection.set(document.uri, diagnostics);

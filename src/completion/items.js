@@ -463,7 +463,7 @@ function createClosingTagSuggestions(textBeforeTag, prefix, line, position) {
   let match;
   while ((match = tagPattern.exec(textBeforeTag)) !== null) {
     const [, isClosing, name] = match;
-    if (syntax.RESERVED_BRACKET_NAMES.has(name) || bbcode.SELF_CLOSING_BBCODE_NAMES.has(name) || textEffects.TEXT_EFFECT_NAMES.has(name)) { continue; }
+    if (syntax.RESERVED_BRACKET_NAMES.has(name) || bbcode.SELF_CLOSING_BBCODE_NAMES.has(name) || textEffects.TEXT_EFFECT_NAMES.has(name) || require('../features/text-tags').isOpenTextTag(name)) { continue; }
     if (!isClosing) {
       openTags.push(name);
     } else {

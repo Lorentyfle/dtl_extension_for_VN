@@ -251,6 +251,70 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: addonSyntax.provideLineEventCompletions }, ' ', '[', '=', '"'),
     vscode.languages.registerHoverProvider('dtl', { provideHover: addonSyntax.provideLineEventHover })
   );
+  // 2.6.0: ## comment tags, block tags and regions (features/comment-tags.js).
+  const commentTags = require('./features/comment-tags');
+  const refreshBlocks = () => vscode.window.visibleTextEditors.forEach(commentTags.updateBlockDecorations);
+  context.subscriptions.push(
+    vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges }),
+    vscode.languages.registerHoverProvider('dtl', { provideHover: commentTags.provideCommentTagHover }),
+    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' '),
+    vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
+    vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document.languageId !== 'dtl') { return; }
+      // Lines added or removed: redraw at once, or a new line inside a block shows no bar for a moment.
+      const linesMoved = event.contentChanges.some(change => /[\r\n]/.test(change.text) || change.range.start.line !== change.range.end.line);
+      vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(linesMoved ? commentTags.updateBlockDecorations : commentTags.scheduleBlockDecorations);
+    }),
+    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'dtlReader.blockArgumentsInBarColor', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+  );
+  // 2.6.0: TODO / FIXME / NOTE... in comments (Godot's comment markers), and the word count.
+  const commentMarkers = require('./features/comment-markers');
+  const wordCount = require('./features/word-count');
+  const refreshMarkers = () => vscode.window.visibleTextEditors.forEach(commentMarkers.updateMarkerDecorations);
+  let markersPending = null;
+  wordCount.createWordCountItem(context);
+  context.subscriptions.push(
+    vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
+    vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators),
+    vscode.commands.registerCommand('dtlReader.pickWordCountTimelines', wordCount.pickGameTimelines)
+  );
+  context.subscriptions.push(
+    vscode.window.onDidChangeVisibleTextEditors(refreshMarkers),
+    vscode.window.onDidChangeActiveTextEditor(() => wordCount.updateWordCount()),
+    vscode.window.onDidChangeTextEditorSelection(event => { if (event.textEditor.document.languageId === 'dtl') { wordCount.scheduleWordCount(); } }),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document.languageId !== 'dtl') { return; }
+      wordCount.scheduleWordCount();
+      clearTimeout(markersPending);
+      markersPending = setTimeout(() => vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentMarkers.updateMarkerDecorations), 150);
+    }),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('dtlReader.commentMarkers')) { commentMarkers.resetMarkerDecorations(); refreshMarkers(); }
+      if (event.affectsConfiguration('dtlReader.wordCount') || event.affectsConfiguration('dtlReader.translation') || event.affectsConfiguration('dtlReader.narratorCharacters')) { wordCount.updateWordCount(); }
+    })
+  );
+  refreshMarkers();
+  // 2.6.0: the project's own in-text tags (issue #3).
+  const textTags = require('./features/text-tags');
+  context.subscriptions.push(
+    vscode.languages.registerHoverProvider('dtl', { provideHover: textTags.provideTextTagHover }),
+    vscode.commands.registerCommand('dtlReader.addTextTag', textTags.addTextTag)
+  );
+  // 2.6.0 (M7): deadBranch - the writes of scripts, scenes, resources and unlisted timelines.
+  const deadBranch = require('./diagnostics/dead-branch');
+  const writeWatcher = vscode.workspace.createFileSystemWatcher('**/*.{gd,cs,tscn,tres,scn,json,cfg,ini,dtl}');
+  writeWatcher.onDidChange(uri => deadBranch.onSourceChanged(uri, false));
+  writeWatcher.onDidCreate(uri => deadBranch.onSourceChanged(uri, false));
+  writeWatcher.onDidDelete(uri => deadBranch.onSourceChanged(uri, true));
+  context.subscriptions.push(
+    writeWatcher,
+    vscode.commands.registerCommand('dtlReader.deadBranchReport', deadBranch.showDeadBranchReport),
+    vscode.workspace.onDidChangeConfiguration(async event => {
+      if (event.affectsConfiguration('dtlReader.diagnostics.deadBranch')) { await deadBranch.refreshDeadBranchSources(); problems.refreshAllDiagnostics(); }
+    })
+  );
+  refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
   return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths } };

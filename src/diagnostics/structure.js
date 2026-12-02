@@ -217,7 +217,7 @@ function findStructureDiagnostics(document) {
  * @returns {boolean}
  */
 function isTextTag(name) {
-  return bbcode.DTL_BBCODES.some(entry => entry.name === name) || textEffects.TEXT_EFFECT_NAMES.has(name) || bbcode.SELF_CLOSING_BBCODE_NAMES.has(name);
+  return bbcode.DTL_BBCODES.some(entry => entry.name === name) || textEffects.TEXT_EFFECT_NAMES.has(name) || bbcode.SELF_CLOSING_BBCODE_NAMES.has(name) || !!require('../features/text-tags').findTextTag(name);
 }
 
 /**

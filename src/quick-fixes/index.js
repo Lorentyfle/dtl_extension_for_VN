@@ -375,6 +375,7 @@ async function provideDiagnosticCodeActions(document, range, context) {
       }
       case 'unclosedBBCode':
         fixes.push(...createUnclosedTagFixes(document, diagnostic));
+        fixes.push(...require('../features/text-tags').createCustomTagFixes(document, diagnostic));
         break;
       case 'dchDefaultPortrait':
         fixes.push(...createDidYouMeanFixes(document, diagnostic, typed, dchParse.parseDchPortraits(document.getText()).keys()));

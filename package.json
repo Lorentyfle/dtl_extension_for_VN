@@ -2,7 +2,7 @@
   "name": "dtl-reader",
   "displayName": "DTL Reader",
   "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, translation tools and Play in Godot.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "publisher": "lorentyfle",
   "license": "MIT",
   "icon": "./icons/favicon.png",
@@ -39,7 +39,14 @@
     "dch",
     "bbcode",
     "translation",
-    "gamedev"
+    "localization",
+    "word count",
+    "narrative",
+    "interactive fiction",
+    "story",
+    "gamedev",
+    "linter",
+    "autocomplete"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -330,6 +337,26 @@
         "title": "Play Timeline from This Line",
         "category": "DTL",
         "icon": "$(debug-start)"
+      },
+      {
+        "command": "dtlReader.deadBranchReport",
+        "title": "DTL Reader: Dead branch report"
+      },
+      {
+        "command": "dtlReader.addTextTag",
+        "title": "DTL Reader: Treat a tag as a custom tag"
+      },
+      {
+        "command": "dtlReader.wordCountDetails",
+        "title": "DTL Reader: Word count by language"
+      },
+      {
+        "command": "dtlReader.pickNarrators",
+        "title": "DTL Reader: Characters counted as narration"
+      },
+      {
+        "command": "dtlReader.pickWordCountTimelines",
+        "title": "DTL Reader: Timelines counted in the whole game"
       }
     ],
     "menus": {
@@ -356,6 +383,10 @@
         {
           "command": "dtlReader.playTimelineFromLine",
           "when": "editorLangId == dtl"
+        },
+        {
+          "command": "dtlReader.addTextTag",
+          "when": "false"
         }
       ],
       "editor/context": [
@@ -514,7 +545,7 @@
               "type": "string"
             },
             "default": {},
-            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"machine\": {\"color\": \"#B48EFF\"}}`), by role name, e.g. `{\"machine\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
+            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"quest\": {\"color\": \"#E5A04B\"}}`), by role name, e.g. `{\"quest\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
           },
           "dtlReader.diagnostics.unresolvedJump": {
             "type": "string",
@@ -610,7 +641,14 @@
           },
           "dtlReader.customEvents.fontStyle": {
             "type": "string",
-            "enum": ["normal", "italic", "bold", "underline", "italic bold", "italic underline"],
+            "enum": [
+              "normal",
+              "italic",
+              "bold",
+              "underline",
+              "italic bold",
+              "italic underline"
+            ],
             "default": "italic",
             "order": 43,
             "markdownDescription": "Style of the custom events' names (`#dtlReader.customEvents.highlight#`)."
@@ -632,7 +670,7 @@
               "Hidden"
             ],
             "default": "error",
-            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle\u2026\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
+            "description": "A line meant as text that Dialogic reads as an event, because of how it starts: \"settle…\" (set), \"done.\" (do), \"elsewhere\" (else), \"- Hello,\" (a choice), \"#1\" (a comment). Dialogic only looks at the start of the line, case-sensitive.",
             "order": 44
           },
           "dtlReader.diagnostics.inlineComment": {
@@ -692,7 +730,7 @@
               "Hidden"
             ],
             "default": "error",
-            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. id_audio without its id.",
+            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. `sfx ui` without its sound.",
             "order": 47
           },
           "dtlReader.diagnostics.emptyBlock": {
@@ -1097,7 +1135,13 @@
           },
           "dtlReader.diagnostics.unknownId": {
             "type": "string",
-            "enum": ["error", "warning", "information", "hint", "off"],
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
             "default": "warning",
             "markdownDescription": "An id not listed in the project's ids file (project.godot: `dialogic/ids_file`, else `res://dialogic/ids.json`), e.g. `[cg id=\"beach\"]` with no CG `beach` - also when that list is still empty."
           },
@@ -1300,6 +1344,165 @@
             "default": "hint",
             "description": "In a `.dch` file: a portrait that no timeline uses (and no script names), other than the default portrait. Shown faded.",
             "order": 14
+          },
+          "dtlReader.diagnostics.commentTagUnknown": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A `## @tag` no addon of the project declares (dtl_syntax.json \"comment_tags\"). Only checked when some addon declares comment tags.",
+            "order": 68
+          },
+          "dtlReader.diagnostics.commentTagBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "error",
+            "description": "A block tag never closed (when its tag says it must be), or an end tag that closes nothing.",
+            "order": 69
+          },
+          "dtlReader.diagnostics.commentTagPlacement": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A comment tag not where its addon reads it: above the wrong kind of line (\"above\"), or outside the block it belongs in (\"inside\").",
+            "order": 70
+          },
+          "dtlReader.diagnostics.commentTagArgument": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "error",
+            "description": "A comment tag's arguments: missing, too many, not a number, or a variable the project doesn't declare.",
+            "order": 71
+          },
+          "dtlReader.commentTags": {
+            "type": "object",
+            "default": {},
+            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"flashback\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\", \"faded\": false}, \"chapter\": {\"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar, `style` sets its style (`solid`, `dashed`, `dotted`, `double`, `trail`). By default, the addon's dtl_syntax.json `show` decides.",
+            "order": 87
+          },
+          "dtlReader.blockBars": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show a bracket in the gutter beside each block tag's block (`## @flashback` ... `## @end_flashback`): one lane per nesting level, its corners on the block's first and last line.",
+            "order": 88
+          },
+          "dtlReader.diagnostics.deadBranch": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "off",
+            "markdownDescription": "An `if` / `elif` / `else` / choice that can never run because of the values its variables can have, counted over every write of the whole project (timelines, scripts, scenes, resources, mods). Anything the reader doesn't fully understand makes a variable \"anything possible\", and it is never flagged. Each hit lists its proof. **Off by default:** run *DTL Reader: Dead branch report* and judge its hits first. `## @not_dead` above a line silences it.",
+            "order": 75
+          },
+          "dtlReader.textTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "Your own tags used inside dialogue lines that are not BBCode needing a closer (`[clue]`, `[shake]`...): never reported as an unclosed balise. The project's own Dialogic text effects and modifiers (`_get_text_effects()` / `_get_text_modifiers()`) and an addon's dtl_syntax.json `\"text_tags\"` are found by themselves.",
+            "order": 89
+          },
+          "dtlReader.blockBarStyle": {
+            "type": "string",
+            "enum": [
+              "byDepth",
+              "colorsFirst",
+              "solid",
+              "dashed",
+              "dotted",
+              "double",
+              "trail"
+            ],
+            "default": "byDepth",
+            "enumDescriptions": [
+              "Each nesting depth its own style: solid, then dashed, dotted, double, trail",
+              "Solid while the colours tell nested blocks apart; a block the same colour as one it is inside (a region in a region, more nested tags than colours) takes the next style",
+              "One solid line",
+              "One dash per line",
+              "Two dots per line",
+              "Two thin parallel lines",
+              "A soft band with a thin line inside"
+            ],
+            "markdownDescription": "The style of the gutter bars beside block tags' blocks. Corners stay solid. A tag can force its own (`dtlReader.commentTags`: `{\"flashback\": {\"style\": \"dashed\"}}`, or `\"style\"` in its dtl_syntax.json `show`).",
+            "order": 89
+          },
+          "dtlReader.commentMarkers": {
+            "type": "object",
+            "default": {},
+            "markdownDescription": "The words coloured in `#` comment lines, in Godot's three groups, and their colours. Defaults (Godot's): `critical` ALERT, ATTENTION, CAUTION, CRITICAL, DANGER, SECURITY (`#E06C75`); `warning` BUG, DEPRECATED, FIXME, HACK, TASK, TBD, TODO, WARNING (`#E5C07B`); `notice` INFO, NOTE, NOTICE, TEST, TESTING (`#98C379`). Example: `{\"warning\": {\"words\": [\"TODO\", \"FIXME\", \"LATER\"], \"color\": \"#FFB000\"}}`.",
+            "order": 91
+          },
+          "dtlReader.wordCount": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show, beside Ln/Col, the words the player reads in the timeline (dialogue, narration, choices; a `{variable}` is one word; the translation language's text in translation mode) and the lines shown in the game. With a selection: \"x of y words\". The tooltip gives the details.",
+            "order": 92
+          },
+          "dtlReader.blockArgumentsInBarColor": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Colour a block tag's arguments (`forest The forest` in `## @region forest The forest`) and its closing line's note (`◂ @region ... (line 1)`) in the colour of the block's gutter bar, so a block reads as one piece.",
+            "order": 90
+          },
+          "dtlReader.narratorCharacters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "Characters whose lines count as narration in the word count (a narrator character, an inner voice...): their `.dch` names, as in project.godot. Click the word count, then **Characters counted as narration...** to pick them from the project's characters.",
+            "order": 93
+          },
+          "dtlReader.wordCountTimelines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "The timelines counted in the word count's **Whole game** (`res://` paths). Empty: every `.dtl` of the project. Click the word count, then **Timelines counted in the whole game...** to pick them.",
+            "order": 94
+          },
+          "dtlReader.diagnostics.regionBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A region (## @region / #region) left open, a closing line naming another region, or a closing line with no region open.",
+            "order": 69
           }
         }
       },

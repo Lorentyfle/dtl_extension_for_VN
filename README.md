@@ -17,14 +17,16 @@ Write your Dialogic timelines outside the Godot editor with syntax highlighting,
 - [Characters, moods and portraits](#characters-moods-and-portraits)
 - [Variables and autoloads](#variables-and-autoloads)
 - [Custom events](#custom-events)
+- [Teaching DTL Reader your addon's syntax](#teaching-dtl-reader-your-addons-syntax)
 - [Text effects](#text-effects)
 - [BBCode](#bbcode)
 - [Glossary](#glossary)
+- [Writing aids](#writing-aids)
 - [Navigation and outline](#navigation-and-outline)
 - [Error checking](#error-checking)
 - [Translation](#translation)
 - [Character files (.dch)](#character-files-dch)
-- [Playing a timeline](#playing-a-timeline)
+- [Playing a timeline](#playing-a-timeline-beta)
 - [Themes](#themes)
 - [Settings](#settings)
 - [Commands](#commands)
@@ -108,9 +110,12 @@ Hover any event, parameter or position to read its documentation. Indentation fo
 
 ## Custom events
 
-The events you add to Dialogic yourself - scripts extending `DialogicEvent` in Dialogic's extensions folder (**Project Settings > Dialogic > Extensions folder**, `res://addons/dialogic_additions/` by default) - work like the built-in ones: `[` suggests them, `[my_event ` suggests their parameters, and hovering shows their `event_name`, `event_description` and the `##` comment of each property a parameter sets (above it, or at the end of its line), with its type and default. A `bool` parameter suggests `true`/`false`, the `suggestions` of `get_shortcode_parameters()` are suggested as values, and a file parameter (`"ext_file": true`, or a `ValueType.FILE` field in `build_event_editor()`) suggests the project's `res://` paths - only the extensions of the field's `file_filter` when it has one. Their names get their own color and style (`dtlReader.customEvents.*`) so they stand out from Dialogic's events.
+The events you add to Dialogic yourself (scripts extending `DialogicEvent` in Dialogic's extensions folder, `res://addons/dialogic_additions/` by default) work like the built-in ones:
 
-A project can also list the ids its timelines use in a JSON file: `{"values": {"cg.id": ["beach"], "achievement.name": ["first_night"]}, "titles": {"cg.id": {"beach": "Beach at night"}}}`. Where it is comes from `project.godot` (`[dialogic]` section, `ids_file="res://dialogic/ids.json"`; that path when it isn't set). Those ids are suggested after `[cg id="` / `[achievement name="`, next to the event's own suggested values, with their title beside them, and an id not in the list gets a warning (`dtlReader.diagnostics.unknownId`), also while the list is still empty. Quick fixes: **Change to** the closest ids (the nearest ones when none is close), or **Add** it to the file (`values`, plus `requested` for the tool that generates the file).
+- `[` suggests them, and `[screen_shake ` suggests their parameters;
+- hovering shows the event's `event_name` and `event_description`, and for each parameter the `##` comment of the property it sets, its type and its default;
+- a `bool` parameter suggests `true` / `false`, the `suggestions` of `get_shortcode_parameters()` are suggested as values, and a file parameter (`"ext_file": true`, or a `ValueType.FILE` field) suggests the project's files, filtered by its `file_filter`;
+- their names get their own colour (`dtlReader.customEvents.*`), so they stand out from Dialogic's events.
 
 ```gdscript
 ## How strong the shake is.
@@ -125,38 +130,117 @@ func get_shortcode_parameters() -> Dictionary:
 	}
 ```
 
-### Line events and roles: an addon describes its own syntax
+### A list of the ids your events use
 
-A custom event doesn't have to be a `[shortcode]`. An event that reads its own line, like `id_audio music cognito [fade="2"]`, describes that line in its script's documentation, and DTL Reader colours, suggests, documents and checks it like a built-in event:
+Many custom events take an id: an item, an achievement, a background. A JSON file can list the valid ones, so a typo is caught before you play:
 
-```gdscript
-## Plays an OST by its id.
-## @dtl_line id_audio {channel} {id} [options]
-## @dtl_role channel kind
-## @dtl_role id id
+```json
+{
+  "values": { "give_item.item": ["key", "map", "lantern"], "achievement.name": ["first_night"] },
+  "titles": { "give_item.item": { "key": "The rusty key" } }
+}
 ```
 
-- **The parts** (`{channel}`, `{id}`, `{name?}` when optional) are named after keys of `get_shortcode_parameters()` when it has them, so their `##` docs, defaults and suggested values are reused. The other parameters are the `[options]`.
-- **Roles** colour a part like the same thing in Dialogic's own events, in your theme: `command`, `kind` (like `audio`'s channel), `id`, `character`, `portrait`, `path`, `label`, `variable`, `string`, `number`, `bool`, `option`, `tag`.
-- **Suggestions follow the role:** an `id` part gets the ids file's `"<keyword>.<part>"` ids (`id_audio.id`), a `character` the project's characters, a `label` the timeline's labels, a `variable` the variables, a `kind` the audio channels. `## @dtl_values part ids:key` or `## @dtl_values part dialogic.audio_channels` sets another source.
-- **Checks:** an unknown id (`unknownId`), an unknown character, a missing part (`lineEventSyntax`). A line event is never taken for dialogue.
+- Its path is `ids_file` in project.godot's `[dialogic]` section (`res://dialogic/ids.json` when it isn't set). A tool of yours can write it.
+- `[give_item item="` then suggests those ids, with their title beside them.
+- An id not in the list gets a warning (`dtlReader.diagnostics.unknownId`), with quick fixes: **Change to** the closest id, or **Add** it to the file.
 
-Any addon (not only the extensions folder) can also ship a `dtl_syntax.json` in its folder (`res://addons/<addon>/dtl_syntax.json`). It wins over the script's tags, and it can give roles to an existing shortcode's parameters and add roles of its own, with a colour:
+## Teaching DTL Reader your addon's syntax
+
+Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`) tells the reader how to read those. Every part is optional:
+
+| Part | What it is for |
+|---|---|
+| `events` | An event that reads its own line instead of a `[shortcode]`, and the role of a shortcode's parameters |
+| `roles` | Kinds of values of your own, with a colour |
+| `comment_tags` | `## @tag` lines your tools read, including blocks with a start and an end |
+| `text_tags` | Your own tags inside dialogue that aren't BBCode (no closing tag needed) |
+| `deadbranch` | What the dead-branch check should know about your game |
+
+### Events with a line of their own
+
+A custom event doesn't have to be a `[shortcode]`. Say your sound-effect event reads `sfx ui click [volume="0.8"]`. It describes that line in its script's documentation, and DTL Reader colours, suggests, documents and checks it like a built-in event, and never takes it for dialogue:
+
+```gdscript
+## Plays a sound effect.
+## @dtl_line sfx {bus} {sound} [options]
+## @dtl_role bus kind
+## @dtl_role sound id
+```
+
+- The parts (`{bus}`, `{sound}`, `{name?}` when optional) are named after keys of `get_shortcode_parameters()` when it has them, so their docs, defaults and suggested values are reused. The other parameters go in `[options]`.
+- A **role** colours a part like the same kind of thing in Dialogic's own events, in your theme: `command`, `kind` (like `audio`'s channel), `id`, `character`, `portrait`, `path`, `label`, `variable`, `string`, `number`, `bool`, `option`, `tag`.
+- Suggestions follow the role: an `id` gets the ids file's `sfx.sound` list, a `character` the project's characters, a `label` the timeline's labels, a `variable` the variables. `## @dtl_values sound ids:sounds` picks another source.
+- Checks: an unknown id, an unknown character, a missing part.
+
+The same can be written in `dtl_syntax.json` (it wins over the script). The JSON can also give roles to an ordinary shortcode's parameters, and add roles of your own with a colour:
 
 ```json
 {
   "events": {
-    "id_audio": { "line": "id_audio {channel} {id} [options]",
-                  "roles": { "channel": "kind", "id": "id" },
-                  "values": { "id": { "ids": "id_audio.id", "extra": ["-"] } },
-                  "docs": { "id": "The OST's id." } },
-    "clothes": { "roles": { "character": "character" } }
+    "sfx": { "line": "sfx {bus} {sound} [options]", "roles": { "bus": "kind", "sound": "id" },
+             "docs": { "sound": "The sound's id." } },
+    "give_item": { "roles": { "item": "id", "to": "character" } }
   },
-  "roles": { "machine": { "color": "#B48EFF", "like": "tag" } }
+  "roles": { "quest": { "color": "#E5A04B", "like": "id" } }
 }
 ```
 
-A role of its own is coloured with its `color` (the `dtlReader.roles` setting overrides it), or like the built-in role it is `like`. A description can't take over one of Dialogic's own line keywords (`audio`, `set`...).
+A role of your own uses its `color` (the `dtlReader.roles` setting can change it), else the colour of the built-in role it is `like`. A description can't take over one of Dialogic's own keywords (`audio`, `set`...).
+
+### Your own `##` tags
+
+Dialogic skips every line starting with `#`, so tools often keep their notes there: where a chapter starts, a part to hide from a summary, which variables a scene sets. Declare them under `comment_tags`, and DTL Reader colours them, suggests them after `## @`, documents them on hover, and checks them:
+
+```json
+"comment_tags": {
+  "chapter":   { "doc": "A new chapter starts at this label.", "above": ["label"],
+                 "args": [{ "name": "number", "role": "number" }, { "name": "title", "role": "string", "rest": true }] },
+  "flashback": { "doc": "A memory scene.", "block": "end_flashback",
+                 "show": { "fold": true, "outline": true, "faded": true } },
+  "sets":      { "doc": "This scene may set the variable.", "args": [{ "name": "variable", "role": "variable" }] }
+}
+```
+
+```
+## @chapter 2 The city
+label city_gates (City gates)
+## @flashback
+Ada: I remember this street...
+## @end_flashback
+```
+
+| Field | Meaning |
+|---|---|
+| `args` | Its arguments, separated by spaces: `name`, `role` (coloured and checked like that role: a `variable` must exist, a `number` must be one), `optional`, `rest` (the rest of the line), `after` (a word that comes first, like `=`), `doc` |
+| `above` | What the line below it must be: `label`, `if`, `elif`, `else`, `choice`, `event`, `text` or `any`. A blank line ends a comment block. A `##` right after an `if` / `elif` / `else` line, indented, belongs to that branch |
+| `inside` | It only makes sense inside an open block of that tag |
+| `block` | It opens a block, closed by this end tag (`@end_flashback`). `unclosed` says what a block left open means: `error` (the default), `until_next` (it runs to the next one at its indentation, or the end of the file) or `attached` (it covers the line below: a label's section, an if or choice block) |
+| `show` | How a block looks: `fold`, `outline`, `gutter` (its colour), `background`, `faded`, `style`, `bar: false` |
+
+**Blocks** fold, show in the outline (nested as written), and get a bracket in the gutter beside their lines. Each nesting level has its own lane and line style (`dtlReader.blockBarStyle`). A block on its own has your theme's tag colour, and nested ones get one colour per tag. Its closing line says what it closes (`◂ @flashback (line 3)`). `dtlReader.commentTags` changes a tag's look, `dtlReader.blockArgumentsInBarColor` colours its arguments like its bar, and `dtlReader.blockBars` turns the bars off.
+
+DTL Reader has one tag of its own: `## @not_dead`, for the dead-branch check (see [Error checking](#error-checking)).
+
+### Your own tags inside dialogue
+
+If your game adds its own tags inside text that have no closing tag, like `Ada: The key[clue] was here.`, list them, so they aren't reported as unclosed BBCode:
+
+```json
+"text_tags": { "clue": { "doc": "Marks a clue the player can write down." } }
+```
+
+The text effects your own Dialogic indexers register (`_get_text_effects()`, `_get_text_modifiers()`) and your `RichTextEffect` scripts are found by themselves. The `dtlReader.textTags` setting lists more.
+
+### What the dead-branch check should know
+
+```json
+"deadbranch": { "external": ["debug"], "ignore_writers": ["res://tools/flag_editor.gd"], "saves_from_old_versions": false }
+```
+
+- `external`: folders of variables that something outside the timelines can set at any time (a debug panel): they can hold anything.
+- `ignore_writers`: scripts whose writes don't count (tools, or scripts that only build names inside their own folder).
+- `saves_from_old_versions`: `true` when players may load a save made with an older version of your game, which can hold values no current line writes.
 
 ## Text effects
 
@@ -214,6 +298,24 @@ The glossary files `project.godot` lists (`dialogic/glossary/glossary_files`) op
 
 To keep the language another extension gives `.tres` files instead, turn off `dtlReader.glossary.ownLanguage`, then reopen the file. Its colour swatches, entry colours, hover and the translation check stay.
 
+## Writing aids
+
+- **Word count**, beside Ln/Col: the words the player reads in the timeline and the lines shown in the game, like a word processor's count. Only what is shown counts: dialogue, narration and choice texts, without speaker names, commands, comments, BBCode, text effects or `#id`; a `{variable}` is one word; each letter of Chinese, Japanese or Korean is one word. Select some lines for "x of y words". In translation mode, it counts the chosen language's text (and says how many lines aren't translated yet). Hover it for the details: lines and words per kind, text boxes (`[n]` starts a new one), characters, reading time (in hours and minutes), words per speaker. Click it to compare the languages of your translations (pick one for its details), to switch to the **whole game** (the timelines you choose, `dtlReader.wordCountTimelines`) or to **selected .dtl** (a few timelines ticked just for a quick check, not saved: the whole game's list stays as it is), and to choose characters whose lines count as narration (`dtlReader.narratorCharacters`).
+- **Regions**, like Godot's `#region`: wrap any part of a timeline to fold it and find it in the outline. Both spellings work, and Dialogic skips both like any comment:
+
+  ```
+  ## @region Market day            #region Market day
+  ...                              ...
+  ## @end_region                   #endregion
+  ```
+
+  - A region folds, shows in the outline (regions inside regions are nested), and gets the bracket in the gutter.
+  - `## @` suggests `region`, and inside a region `end_region Market day`, with the name already filled in (after `#`, press Ctrl+Space for `region` / `endregion`).
+  - The name on the closing line is optional; when it's there, it must be the open region's. A region left open, or a closing line with no region open, gets a warning (`dtlReader.diagnostics.regionBlock`).
+  - Watch out: Dialogic turns every `#` line into a comment event. A region line between an `if` block and its `elif` / `else` cuts them apart, and the `else` would then run even after the `if` ran. DTL Reader points it out.
+  - An addon can declare its own `region` (in its `dtl_syntax.json`): its rules then apply to `## @region`, while `#region` / `#endregion` stay the built-in reading aid.
+- **Comment markers**: `# TODO`, `FIXME`, `NOTE`... are coloured like in Godot's script editor (critical in red, warning in yellow, notice in green), with a mark in the scrollbar to find what's left to change.
+
 ## Navigation and outline
 
 - **Ctrl+Click** (or F12) to open what a name refers to:
@@ -263,7 +365,7 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | The same `#id:` on two lines (both get the same translation) | error |
 | A bracket event Dialogic doesn't see as finished: no closing `]`, or `] #id:…` in a Dialogic that isn't patched for it (read from the project's `addons/dialogic/Resources/event.gd`) - the lines after it are glued into it | error |
 | `[name key="..."]` that is no event of the project (shown as text) / a parameter a bracket event doesn't have (ignored) | warning |
-| A line event missing a part (`id_audio music`) | error |
+| A line event missing a part (`sfx ui` without its sound) | error |
 | **An expression that fails in the game** (Dialogic replaces each innermost `{...}` by its value, then Godot's Expression runs): a syntax error, a single `=`, a missing `and` / `or`, a variable written without braces, an autoload member that doesn't exist, a bool or a text in arithmetic (`{1+{a bool}}`), braces left for Godot (`{{x}} == 1`), braces nested more than one level in a text. In a text or a `do` argument (`badExpression`), an `if` / `elif` / `[if]` (`badCondition`) | error |
 | A `set` that sets nothing: `==`, no value, an unquoted text (read as an expression), `+=` on a bool, `-=` on a text, `+=` on a text with anything but a "text" | error |
 | An `if :` with no condition (Dialogic treats it as true) | warning |
@@ -274,6 +376,13 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | With translations on, a glossary entry (or glossary) without a translation id: Dialogic never translates it | warning |
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
+| A `## @tag` no addon declares (only when some addon declares comment tags) | warning |
+| A block tag never closed (when it must be), or an end tag closing nothing | error |
+| A comment tag above the wrong kind of line, or outside its block; a `#` line that cuts an `elif` / `else` off from its `if` | warning |
+| A region left open, a closing line naming another region, or one with no region open | warning |
+| A comment tag's arguments: missing, too many, not a number, an unknown variable | error |
+| A line that needs a translation key (the kind of line its `above` names) has none | hint |
+| **`deadBranch`**: an `if` / `elif` / `else` / choice no value can reach, counted over every write of the whole project (timelines, scripts, scenes, resources, mods, in any order). Anything the reader doesn't fully understand makes a variable "anything possible", never flagged; a script building variable names makes every variable so (list it in `deadbranch.ignore_writers` if it is a tool). Each hit lists its proof, with links. Faded like unreachable code. `## @not_dead` above the line silences it. Run **DTL Reader: Dead branch report** and judge its hits before turning it on | off |
 
 Nothing is reported about characters, variables or timelines when your project doesn't declare them. A `jump {variable}` could lead to any label, so labels aren't reported in a timeline it may jump to.
 
@@ -366,7 +475,14 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.completion.bbcode` | `common` | BBCode tags to suggest after `[`: `common`, `all` or `off` |
 | `dtlReader.diagnostics.*` | see [Error checking](#error-checking) | Severity of each check, or `off` |
 | `dtlReader.glossary.ownLanguage` | on | Open the project's glossary files as **Dialogic Glossary** (DTL colours, docs, suggestions) |
-| `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"machine": "#FF8800"}`) |
+| `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"quest": "#FF8800"}`) |
+| `dtlReader.commentTags` | `{}` | A block tag's look, by tag: `{"machine": {"background": "#7f5af018", "gutter": "#B48EFF"}, "hide": {"faded": false, "bar": false}}` |
+| `dtlReader.blockBars` | on | Show the gutter bars beside block tags' blocks |
+| `dtlReader.textTags` | `[]` | Your own tags used in dialogue lines that never close (`[clue]`), so they aren't reported as unclosed. The project's Dialogic text effects and an addon's `"text_tags"` are found by themselves |
+| `dtlReader.blockBarStyle` | `byDepth` | The gutter bars' style: `byDepth` (each nesting depth its own), `colorsFirst` (solid until colours repeat), or `solid`, `dashed`, `dotted`, `double`, `trail` for all |
+| `dtlReader.blockArgumentsInBarColor` | off | A block tag's arguments (and its closing line's note) in the colour of its bar |
+| `dtlReader.commentMarkers` | Godot's | The words coloured in comments (TODO, FIXME, NOTE...) in three groups, and their colours |
+| `dtlReader.wordCount` | on | The word and line count beside Ln/Col |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |
@@ -386,6 +502,7 @@ From the Command Palette (Ctrl+Shift+P):
 | **DTL: Select Translation Language** | Choose (or turn off) the translation mode language |
 | **DTL: Play Timeline in Godot** | Run the current timeline in Godot, with Dialogic's test scene |
 | **DTL: Play Timeline from This Line** | The same, starting at the cursor's line (Ctrl+Shift+F6) |
+| **DTL Reader: Dead branch report** | Every dead branch of the project with its proof, and what makes variables "anything possible" (to judge `deadBranch` before turning it on) |
 
 ## Getting started
 

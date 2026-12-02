@@ -532,6 +532,8 @@ function findUnclosedTag(text) {
     if (RESERVED_BRACKET_NAMES.has(tagName) || bbcode.SELF_CLOSING_BBCODE_NAMES.has(tagName) || textEffects.TEXT_EFFECT_NAMES.has(tagName)) {
       continue; // a DTL command, a Dialogic text effect ([aa], [n]...) or a BBCode tag like [br] - none has a closer
     }
+    // The project's own tags that never close (its text effects, an addon's text_tags, dtlReader.textTags).
+    if (require('../features/text-tags').isOpenTextTag(tagName)) { continue; }
     // With parameters, only real Godot BBCode tags need a closer - Dialogic's
     // own text effects ([pause=1.5], [speed=2], [portrait=happy]...) don't.
     if (match[2] !== undefined && !bbcode.DTL_BBCODES.some(entry => entry.name === tagName)) {
