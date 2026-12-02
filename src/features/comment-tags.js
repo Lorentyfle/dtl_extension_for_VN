@@ -732,7 +732,7 @@ function lookOf(block, cache = null) {
  *
  * @param {object[]} blocks - scanTimeline's blocks
  * @param {number} lineCount
- * @returns {{color: string, at: 'start' | 'middle' | 'end' | 'single'}[][]}
+ * @returns {{color: string, at: 'start' | 'middle' | 'end' | 'single', lane: number}[][]}
  */
 function blockBarsByLine(blocks, lineCount) {
   const out = Array.from({ length: lineCount }, () => []);
@@ -741,11 +741,15 @@ function blockBarsByLine(blocks, lineCount) {
   const shown = ordered.filter(block => lookOf(block, looks).bar);
   // A block inside another, or holding one, shows its tag's own colour (one per
   // tag, to tell them apart); a block alone shows the theme's tag colour.
+  // Each block keeps one lane (its nesting depth) for its whole length, so a
+  // bar never jumps sideways where an inner block starts or ends.
   const nested = new Set();
+  const lanes = new Map();
   const active = [];
   for (const block of shown) {
     while (active.length > 0 && active[active.length - 1].endLine < block.line) { active.pop(); }
     if (active.length > 0) { nested.add(block); active.forEach(outer => nested.add(outer)); }
+    lanes.set(block, active.length);
     active.push(block);
   }
   const alone = tagColor();
@@ -755,31 +759,48 @@ function blockBarsByLine(blocks, lineCount) {
     const end = Math.max(block.line, Math.min(block.endLine, lineCount - 1));
     for (let line = block.line; line <= end; line++) {
       const at = block.line === end ? 'single' : line === block.line ? 'start' : line === end ? 'end' : 'middle';
-      out[line].push({ color: look.bar, at });
+      out[line].push({ color: look.bar, at, lane: lanes.get(block) });
     }
   }
   return out;
 }
 
+/** The bars' picture is this many times taller than wide (see barsIcon). */
+const BAR_ICON_HEIGHT = 48;
+
 /**
- * The gutter icon of a line's bars: thin bars side by side, a tick where a
- * block starts (top) or ends (bottom).
+ * The gutter icon of a line's bars: one rounded bracket per block, in its
+ * lane - a bar through the middle lines, a corner turning toward the code on
+ * the block's first and last line.
  *
- * @param {{color: string, at: string}[]} bars
+ * Shown with gutterIconSize "cover": VS Code fills the line's whole gutter
+ * box with it. The picture is drawn 3 times taller than wide (16 x 48), the
+ * bars running its full height and the corners around its middle, so "cover"
+ * always scales it by the gutter's width: every lane stays visible, the
+ * overflowing height is cropped evenly, and a bar meets the next line's with
+ * no gap (with a square picture, "contain" left a gap on every line).
+ *
+ * @param {{color: string, at: string, lane: number}[]} bars
  * @returns {vscode.Uri}
  */
 function barsIcon(bars) {
-  const shown = bars.slice(-MAX_BARS);
-  const parts = shown.map((bar, index) => {
-    const x = 2 + index * 3.5;
-    const top = bar.at === 'start' || bar.at === 'single' ? 5 : 0;
-    const bottom = bar.at === 'end' || bar.at === 'single' ? 11 : 16;
-    let svg = `<rect x="${x}" y="${top}" width="2" height="${bottom - top}" fill="${bar.color}"/>`;
-    if (top > 0) { svg += `<rect x="${x}" y="${top}" width="3.5" height="1.6" fill="${bar.color}"/>`; }
-    if (bottom < 16) { svg += `<rect x="${x}" y="${bottom - 1.6}" width="3.5" height="1.6" fill="${bar.color}"/>`; }
-    return svg;
+  const step = 4;
+  const radius = 3;
+  const stub = 15.5; // the corner reaches the code side of the gutter
+  const middle = BAR_ICON_HEIGHT / 2;
+  const top = middle - 4;    // a block's first line: the corner, then down
+  const bottom = middle + 4; // its last line: down, then the corner
+  const full = BAR_ICON_HEIGHT + 1;
+  const parts = bars.map(bar => {
+    const x = 2.5 + Math.min(bar.lane || 0, MAX_BARS - 1) * step;
+    let path;
+    if (bar.at === 'start') { path = `M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${full}`; }
+    else if (bar.at === 'end') { path = `M${x} -1 V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`; }
+    else if (bar.at === 'single') { path = `M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`; }
+    else { path = `M${x} -1 V${full}`; }
+    return `<path d="${path}" fill="none" stroke="${bar.color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
   });
-  return vscode.Uri.parse(`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">${parts.join('')}</svg>`)}`);
+  return vscode.Uri.parse(`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="${BAR_ICON_HEIGHT}" viewBox="0 0 16 ${BAR_ICON_HEIGHT}">${parts.join('')}</svg>`)}`);
 }
 
 /**
@@ -812,8 +833,8 @@ function updateBlockDecorations(editor) {
   // One decoration type per distinct bar picture (a line holds one gutter icon).
   blockBarsByLine(blocks, lines.length).forEach((bars, line) => {
     if (bars.length === 0) { return; }
-    const signature = bars.slice(-MAX_BARS).map(bar => `${bar.color}${bar.at[0]}`).join('|');
-    add(`bars:${signature}`, { gutterIconPath: barsIcon(bars), gutterIconSize: 'contain' }, new vscode.Range(line, 0, line, 0));
+    const signature = bars.map(bar => `${bar.color}${bar.at[0]}${bar.lane}`).join('|');
+    add(`bars:${signature}`, { gutterIconPath: barsIcon(bars), gutterIconSize: 'cover' }, new vscode.Range(line, 0, line, 0));
   });
   for (const [key, type] of decorationTypes) { if (!byKey.has(key)) { editor.setDecorations(type, []); } }
   for (const [key, { options, items }] of byKey) {

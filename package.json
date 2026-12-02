@@ -338,6 +338,10 @@
       {
         "command": "dtlReader.deadBranchReport",
         "title": "DTL Reader: Dead branch report"
+      },
+      {
+        "command": "dtlReader.addTextTag",
+        "title": "DTL Reader: Treat a tag as a custom tag"
       }
     ],
     "menus": {
@@ -367,6 +371,10 @@
         },
         {
           "command": "dtlReader.addTranslationKeys",
+          "when": "false"
+        },
+        {
+          "command": "dtlReader.addTextTag",
           "when": "false"
         }
       ],
@@ -1454,6 +1462,15 @@
             "default": "warning",
             "description": "A translation tag not just above the line its kind names (a label, for the story map): its tool doesn't read it there.",
             "order": 72
+          },
+          "dtlReader.textTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "Your own tags used inside dialogue lines that are not BBCode needing a closer (`[clue]`, `[shake]`...): never reported as an unclosed balise. The project's own Dialogic text effects and modifiers (`_get_text_effects()` / `_get_text_modifiers()`) and an addon's dtl_syntax.json `\"text_tags\"` are found by themselves.",
+            "order": 89
           }
         }
       },

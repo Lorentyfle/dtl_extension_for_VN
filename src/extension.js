@@ -264,6 +264,12 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'dtl') { vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(commentTags.scheduleBlockDecorations); } }),
     vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
   );
+  // 2.6.0: the project's own in-text tags (issue #3).
+  const textTags = require('./features/text-tags');
+  context.subscriptions.push(
+    vscode.languages.registerHoverProvider('dtl', { provideHover: textTags.provideTextTagHover }),
+    vscode.commands.registerCommand('dtlReader.addTextTag', textTags.addTextTag)
+  );
   // 2.6.0 (M7): deadBranch - the writes of scripts, scenes, resources and unlisted timelines.
   const deadBranch = require('./diagnostics/dead-branch');
   const writeWatcher = vscode.workspace.createFileSystemWatcher('**/*.{gd,cs,tscn,tres,scn,json,cfg,ini,dtl}');

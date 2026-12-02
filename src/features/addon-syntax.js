@@ -89,6 +89,8 @@ const addonRoles = new Map();
 const commentTags = new Map();
 /** Translation tag kinds declared by addons (features/comment-tags.js): kind -> description. @type {Map<string, object>} */
 const translationTags = new Map();
+/** In-text tags declared by addons (features/text-tags.js): name -> {closes, doc, source}. @type {Map<string, {closes: boolean, doc: string, source: string}>} */
+const textTags = new Map();
 /** The addons' "deadbranch" settings (diagnostics/dead-branch.js). @type {{external: string[], ignoreWriters: string[], source: string}[]} */
 const deadBranchSettings = [];
 /** The dtl_syntax.json files read, for the docs. @type {string[]} */
@@ -150,6 +152,7 @@ async function refreshAddonSyntax() {
   commentTags.clear();
   translationTags.clear();
   deadBranchSettings.length = 0;
+  textTags.clear();
   dialogicLines.customLineClaims.length = 0;
   syntaxFiles = [];
 
@@ -193,6 +196,9 @@ async function refreshAddonSyntax() {
       }
       for (const [kind, description] of Object.entries(isPlainObject(parsed.translation_tags) ? parsed.translation_tags : {})) {
         if (isPlainObject(description) && typeof description.word === 'string') { translationTags.set(kind, { ...description, source: resPath }); }
+      }
+      for (const [name, tag] of Object.entries(isPlainObject(parsed.text_tags) ? parsed.text_tags : {})) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { textTags.set(name, { closes: isPlainObject(tag) && tag.closes === true, doc: isPlainObject(tag) && typeof tag.doc === 'string' ? tag.doc : `A tag of ${resPath}.`, source: resPath }); }
       }
       if (isPlainObject(parsed.deadbranch)) {
         const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
@@ -707,6 +713,7 @@ Object.assign(module.exports, {
   commentTags,
   translationTags,
   deadBranchSettings,
+  textTags,
   syntaxFiles: () => syntaxFiles,
   parseLineSyntax,
   parseLineEvent,

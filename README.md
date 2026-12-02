@@ -186,7 +186,7 @@ Addons often read `##` lines of a timeline (Dialogic itself reads them as commen
 | `block` | It opens a block, closed by this end tag. `unclosed` says what a block left open means: `error` (the default), `until_next` (it ends at the next one at its indentation, or the end of the file) or `attached` (it covers the line below: a label's section, an if / choice block) |
 | `show` | `fold`, `outline`, `gutter` (its bar's colour when blocks are nested), `background`, `faded`, `bar: false` |
 
-A block folds, shows in the outline (nested as written), and gets a thin bar in the gutter, one per nesting level, with a tick where it starts and ends. A block alone has the theme's tag colour; nested blocks get one colour per tag, so you can tell them apart. The closing line says what it closes (`◂ @machine Who appears (line 7)`). `dtlReader.commentTags` changes a tag's look, and `dtlReader.blockBars` turns the bars off.
+A block folds, shows in the outline (nested as written), and gets a rounded bracket in the gutter: one lane per nesting level, unbroken from line to line, its corners turning toward the code on the block's first and last line. A block alone has the theme's tag colour; nested blocks get one colour per tag, so you can tell them apart. The closing line says what it closes (`◂ @machine Who appears (line 7)`). `dtlReader.commentTags` changes a tag's look, and `dtlReader.blockBars` turns the bars off.
 
 **Translation tags** are `##` lines whose first word is a key, such as a story map's `## TL_CHAPTER3_AFTER_CHASE @hint(LOCKED) free comment` above a label. Declared under `"translation_tags"`, nothing about them is built into the reader:
 
@@ -434,6 +434,7 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.roles` | `{}` | Colours of the roles addons add in their `dtl_syntax.json`, by name (`{"machine": "#FF8800"}`) |
 | `dtlReader.commentTags` | `{}` | A block tag's look, by tag: `{"machine": {"background": "#7f5af018", "gutter": "#B48EFF"}, "hide": {"faded": false, "bar": false}}` |
 | `dtlReader.blockBars` | on | Show the gutter bars beside block tags' blocks |
+| `dtlReader.textTags` | `[]` | Your own tags used in dialogue lines that never close (`[clue]`), so they aren't reported as unclosed. The project's Dialogic text effects and an addon's `"text_tags"` are found by themselves |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |
 | `dtlReader.translation.showInline` | on | In translation mode, show translations at the end of the lines |
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |
