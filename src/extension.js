@@ -276,6 +276,10 @@ function activate(context) {
   let markersPending = null;
   wordCount.createWordCountItem(context);
   context.subscriptions.push(
+    vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
+    vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators)
+  );
+  context.subscriptions.push(
     vscode.window.onDidChangeVisibleTextEditors(refreshMarkers),
     vscode.window.onDidChangeActiveTextEditor(() => wordCount.updateWordCount()),
     vscode.window.onDidChangeTextEditorSelection(event => { if (event.textEditor.document.languageId === 'dtl') { wordCount.scheduleWordCount(); } }),
@@ -287,7 +291,7 @@ function activate(context) {
     }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('dtlReader.commentMarkers')) { commentMarkers.resetMarkerDecorations(); refreshMarkers(); }
-      if (event.affectsConfiguration('dtlReader.wordCount') || event.affectsConfiguration('dtlReader.translation')) { wordCount.updateWordCount(); }
+      if (event.affectsConfiguration('dtlReader.wordCount') || event.affectsConfiguration('dtlReader.translation') || event.affectsConfiguration('dtlReader.narratorCharacters')) { wordCount.updateWordCount(); }
     })
   );
   refreshMarkers();

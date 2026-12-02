@@ -342,6 +342,14 @@
       {
         "command": "dtlReader.addTextTag",
         "title": "DTL Reader: Treat a tag as a custom tag"
+      },
+      {
+        "command": "dtlReader.wordCountDetails",
+        "title": "DTL Reader: Word count by language"
+      },
+      {
+        "command": "dtlReader.pickNarrators",
+        "title": "DTL Reader: Characters counted as narration"
       }
     ],
     "menus": {
@@ -1513,6 +1521,15 @@
             "default": false,
             "markdownDescription": "Colour a block tag's arguments (`forest The forest` in `## @region forest The forest`) and its closing line's note (`◂ @region ... (line 1)`) in the colour of the block's gutter bar, so a block reads as one piece.",
             "order": 90
+          },
+          "dtlReader.narratorCharacters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "Characters whose lines count as narration in the word count (a narrator character, an inner voice...): their `.dch` names, as in project.godot. Click the word count, then **Characters counted as narration...** to pick them from the project's characters.",
+            "order": 93
           }
         }
       },

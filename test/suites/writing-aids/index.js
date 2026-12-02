@@ -22,6 +22,17 @@ exports.run = suite(async () => {
   // fr: "Bonjour ! Bienvenue dans la salle de test." = 7, "Demander la météo" = 3; the untranslated ones stay in the original.
   check('translation mode (fr): the translated lines\' words, the untranslated ones counted in the original', french.words === 7 + 8 + 3 + 5 + 6 + 2 + 4 && french.untranslated === 5 && french.byKind.choice.words === 3, { words: french.words, untranslated: french.untranslated, byKind: french.byKind });
 
+  check('reading time in minutes, then hours and minutes', wordCount.readingTime(0) === 'nothing to read' && wordCount.readingTime(50) === 'under a minute' && wordCount.readingTime(5000) === 'about 25 min' && wordCount.readingTime(17000) === 'about 1 h 25 min' && wordCount.readingTime(24000) === 'about 2 h',
+    [wordCount.readingTime(50), wordCount.readingTime(5000), wordCount.readingTime(17000), wordCount.readingTime(24000)]);
+  await vscode.workspace.getConfiguration('dtlReader').update('narratorCharacters', ['TestCharacter'], vscode.ConfigurationTarget.Workspace);
+  const narrated = wordCount.countLines(lines, null);
+  check('a character in dtlReader.narratorCharacters counts as narration (still listed by speaker)',
+    narrated.byKind.dialogue.lines === 0 && narrated.byKind.narration.words === total.byKind.narration.words + total.byKind.dialogue.words && narrated.bySpeaker.get('TestCharacter') === 19,
+    { byKind: narrated.byKind, speaker: narrated.bySpeaker.get('TestCharacter') });
+  await vscode.workspace.getConfiguration('dtlReader').update('narratorCharacters', undefined, vscode.ConfigurationTarget.Workspace);
+  const commands = await vscode.commands.getCommands(true);
+  check('the menu commands exist (click on the count, narrators picker)', commands.includes('dtlReader.wordCountDetails') && commands.includes('dtlReader.pickNarrators'));
+
   // ---- comment markers
   const markers = src('features/comment-markers.js');
   const found = markers.findMarkers(lines, markers.markerGroups());

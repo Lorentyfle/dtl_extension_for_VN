@@ -8,6 +8,28 @@
 const vscode = require('vscode');
 const syntax = require('../timeline/syntax');
 
+/** The characters whose lines count as narration (dtlReader.narratorCharacters). */
+function narratorCharacters() {
+  const list = vscode.workspace.getConfiguration('dtlReader').get('narratorCharacters', []) || [];
+  return new Set(Array.isArray(list) ? list.map(String) : []);
+}
+
+/**
+ * A reading time, in minutes and hours when needed.
+ *
+ * @param {number} words
+ * @returns {string}
+ */
+function readingTime(words) {
+  const minutes = Math.round(words / WORDS_PER_MINUTE);
+  if (words <= 0) { return 'nothing to read'; }
+  if (minutes < 1) { return 'under a minute'; }
+  if (minutes < 60) { return `about ${minutes} min`; }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `about ${hours} h${rest > 0 ? ` ${rest} min` : ''}`;
+}
+
 /** Reading speed for the time estimate, in words a minute. */
 const WORDS_PER_MINUTE = 200;
 /** Letters of languages written without spaces: each one counts as a word (as Google Docs does). */
@@ -52,7 +74,7 @@ function countWords(text) {
  * @param {string | null} language - the translation language, or null
  * @returns {{kind: 'dialogue' | 'narration' | 'choice' | 'prompt', speaker: string, text: string, boxes: number, untranslated: boolean} | null}
  */
-function shownText(line, language) {
+function shownText(line, language, narrators = null) {
   const trimmed = line.trim();
   if (trimmed === '' || trimmed.startsWith('#')) { return null; }
   const body = trimmed.replace(/\s+#id:\S+\s*$/, '');
@@ -70,8 +92,9 @@ function shownText(line, language) {
     if (!syntax.isPlayerFacingTextLine(body)) { return null; }
     if (require('../timeline/dialogic-lines').claimOf(body)) { return null; } // Dialogic reads it as an event
     const speakerMatch = body.match(new RegExp(`^\\s*(${syntax.CHARACTER_NAME_SOURCE})\\s*(?:\\([^)]*\\))?\\s*:\\s*`, 'u'));
-    kind = speakerMatch ? 'dialogue' : 'narration';
     speaker = speakerMatch ? syntax.stripCharacterNameQuotes(speakerMatch[1]) : '';
+    // A character listed in dtlReader.narratorCharacters speaks as the narration.
+    kind = speakerMatch && !(narrators || narratorCharacters()).has(speaker) ? 'dialogue' : 'narration';
     text = speakerMatch ? body.slice(speakerMatch[0].length) : body;
   }
   let untranslated = false;
@@ -95,8 +118,11 @@ function shownText(line, language) {
 function countLines(lines, language) {
   const total = { words: 0, characters: 0, textLines: 0, boxes: 0, choices: 0, untranslated: 0,
     byKind: { dialogue: { lines: 0, words: 0 }, narration: { lines: 0, words: 0 }, choice: { lines: 0, words: 0 }, prompt: { lines: 0, words: 0 } }, bySpeaker: new Map() };
+  const narrators = narratorCharacters(); // read once per count
+  // The original language is the text itself, not a translation.
+  if (language && language === require('../translation/translations').getOriginalLocale()) { language = null; }
   for (const line of joinContinuedLines(lines)) {
-    const shown = shownText(line, language);
+    const shown = shownText(line, language, narrators);
     if (!shown) { continue; }
     const { words, characters } = countWords(shown.text);
     total.words += words;
@@ -141,6 +167,7 @@ function createWordCountItem(context) {
   // Just left of "Ln, Col" (a higher priority is further left on the right side).
   item = vscode.window.createStatusBarItem('dtlReader.wordCount', vscode.StatusBarAlignment.Right, 101);
   item.name = 'DTL Reader: words';
+  item.command = 'dtlReader.wordCountDetails';
   context.subscriptions.push(item);
   updateWordCount();
 }
@@ -174,7 +201,10 @@ function updateWordCount() {
   }
   const words = selected ? `${format(selected.words)} of ${format(total.words)} words` : `${format(total.words)} words`;
   const shownLines = selected ? selected.textLines : total.textLines;
-  item.text = `$(book) ${words} · ${format(shownLines)} line${shownLines === 1 ? '' : 's'}${language ? ` · ${language}` : ''}`;
+  // Counting a translation that misses lines: the untranslated ones are counted in the original.
+  const notExact = !!language && language !== translations.getOriginalLocale() && total.untranslated > 0;
+  item.text = `$(book) ${words} · ${format(shownLines)} line${shownLines === 1 ? '' : 's'}${language ? ` · ${language}` : ''}${notExact ? ' [NOT EXACT]' : ''}`;
+  item.backgroundColor = notExact ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
 
   const tooltip = new vscode.MarkdownString();
   tooltip.appendMarkdown(`**What the player reads${selected ? ' (selection / whole timeline)' : ''}**${language ? ` - in **${language}**` : ''}\n\n`);
@@ -187,17 +217,120 @@ function updateWordCount() {
   if (total.byKind.prompt.lines > 0) { tooltip.appendMarkdown(`| Text input questions | ${both(s.byKind.prompt.lines, total.byKind.prompt.lines)} | ${both(s.byKind.prompt.words, total.byKind.prompt.words)} |\n`); }
   tooltip.appendMarkdown(`| **All** | ${both(s.textLines + s.choices + s.byKind.prompt.lines, total.textLines + total.choices + total.byKind.prompt.lines)} | **${both(s.words, total.words)}** |\n\n`);
   tooltip.appendMarkdown(`Text boxes shown in the game: **${both(s.boxes, total.boxes)}** (a line, plus one per \`[n]\`) · characters (no spaces): ${both(s.characters, total.characters)}\n\n`);
-  tooltip.appendMarkdown(`Reading time: about ${Math.max(1, Math.round(total.words / WORDS_PER_MINUTE))} min at ${WORDS_PER_MINUTE} words a minute.\n\n`);
+  tooltip.appendMarkdown(`Reading time: ${readingTime(total.words)} at ${WORDS_PER_MINUTE} words a minute.\n\n`);
   const speakers = [...total.bySpeaker].sort((a, b) => b[1] - a[1]).slice(0, 6);
   if (speakers.length > 0) { tooltip.appendMarkdown(`Words by speaker: ${speakers.map(([name, n]) => `${name} ${format(n)}`).join(' · ')}\n\n`); }
   if (language && total.untranslated > 0) { tooltip.appendMarkdown(`$(warning) ${format(total.untranslated)} line(s) not translated into ${language} yet: counted in the original.\n\n`); }
-  tooltip.appendMarkdown('_Not counted: speaker names, commands, comments, BBCode and text effects, #id. A {variable} is one word._');
+  tooltip.appendMarkdown('_Not counted: speaker names, commands, comments, BBCode and text effects, #id. A {variable} is one word._\n\n_Click for every language, and the characters counted as narration._');
   tooltip.supportThemeIcons = true;
   item.tooltip = tooltip;
   item.show();
 }
 
+/**
+ * The lines counted for the menu: the selection's, if any, else the whole timeline.
+ *
+ * @param {vscode.TextEditor} editor
+ * @returns {{lines: string[], selection: boolean}}
+ */
+function countedLines(editor) {
+  const lines = syntax.documentLines(editor.document);
+  const selection = editor.selection;
+  if (selection.isEmpty) { return { lines, selection: false }; }
+  const chosen = [];
+  for (let line = selection.start.line; line <= selection.end.line; line++) {
+    if (line === selection.end.line && selection.end.character === 0 && line > selection.start.line) { break; }
+    chosen.push(lines[line]);
+  }
+  return { lines: chosen, selection: true };
+}
+
+/**
+ * The word count's menu (a click on the status bar): every language of the
+ * project's translations with its count, the chosen one's details, and the
+ * characters counted as narration. Picking a language shows its details.
+ */
+async function showWordCountDetails() {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.document.languageId !== 'dtl') { return; }
+  const state = require('../state');
+  const translations = require('../translation/translations');
+  const knownOriginal = translations.getOriginalLocale();
+  const original = knownOriginal || 'original';
+  const languages = [original, ...(state.cachedTranslationLocales || []).filter(locale => locale !== original)];
+  let chosen = translations.getTranslationLanguage() || original;
+  const { lines, selection } = countedLines(editor);
+  const countFor = locale => countLines(lines, locale === original ? null : locale);
+  const quickPick = vscode.window.createQuickPick();
+  quickPick.matchOnDescription = true;
+  const NARRATORS = '$(person) Characters counted as narration...';
+  const build = () => {
+    const counts = countFor(chosen);
+    const items = [{ label: 'Languages', kind: vscode.QuickPickItemKind.Separator }];
+    for (const locale of languages) {
+      const c = locale === chosen ? counts : countFor(locale);
+      const notExact = locale !== original && c.untranslated > 0;
+      items.push({
+        // A NOT EXACT row: only its red mark (the shown one says "shown").
+        label: `${notExact ? '' : `${locale === chosen ? '$(circle-filled)' : '$(circle-outline)'} `}${locale}${locale === original && knownOriginal ? ' (original)' : ''}${notExact ? `  [NOT EXACT]${locale === chosen ? '  (shown)' : ''}` : ''}`,
+        iconPath: notExact ? new vscode.ThemeIcon('error', new vscode.ThemeColor('errorForeground')) : undefined,
+        description: `${format(c.words)} words · ${format(c.textLines)} lines · ${readingTime(c.words)}`,
+        detail: locale !== original && c.untranslated > 0 ? `$(warning) ${format(c.untranslated)} line(s) not translated: counted in the original` : undefined,
+        locale,
+      });
+    }
+    items.push({ label: `${chosen}${selection ? ' - selection' : ''}`, kind: vscode.QuickPickItemKind.Separator });
+    const row = (label, value) => items.push({ label, description: value, info: true });
+    row('$(comment-discussion) Dialogue', `${format(counts.byKind.dialogue.lines)} lines · ${format(counts.byKind.dialogue.words)} words`);
+    row('$(book) Narration', `${format(counts.byKind.narration.lines)} lines · ${format(counts.byKind.narration.words)} words`);
+    row('$(list-selection) Choices', `${format(counts.byKind.choice.lines)} · ${format(counts.byKind.choice.words)} words`);
+    if (counts.byKind.prompt.lines > 0) { row('$(edit) Text input questions', `${format(counts.byKind.prompt.lines)} · ${format(counts.byKind.prompt.words)} words`); }
+    row('$(window) Text boxes in the game', `${format(counts.boxes)} (a line, plus one per [n])`);
+    row('$(symbol-text) Characters', `${format(counts.characters)} (no spaces)`);
+    row('$(watch) Reading time', `${readingTime(counts.words)} at ${WORDS_PER_MINUTE} words a minute`);
+    const speakers = [...counts.bySpeaker].sort((a, b) => b[1] - a[1]);
+    for (const [name, words] of speakers.slice(0, 8)) { row(`$(account) ${name}`, `${format(words)} words${narratorCharacters().has(name) ? ' (counted as narration)' : ''}`); }
+    items.push({ label: 'Settings', kind: vscode.QuickPickItemKind.Separator });
+    items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
+    quickPick.items = items;
+    quickPick.title = `What the player reads: ${format(counts.words)} words in ${chosen}${selection ? ' (selection)' : ''}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
+    quickPick.placeholder = 'Pick a language to see its details';
+  };
+  build();
+  quickPick.onDidAccept(async () => {
+    const picked = quickPick.selectedItems[0];
+    if (!picked) { return; }
+    if (picked.locale) { chosen = picked.locale; build(); return; }
+    if (picked.label === NARRATORS) {
+      quickPick.hide();
+      await pickNarrators();
+      return;
+    }
+    build(); // a details row: nothing to do
+  });
+  quickPick.onDidHide(() => quickPick.dispose());
+  quickPick.show();
+}
+
+/** Choose the characters counted as narration (dtlReader.narratorCharacters), from the project's. */
+async function pickNarrators() {
+  const state = require('../state');
+  const current = narratorCharacters();
+  const names = [...new Set([...(state.cachedCharacterNames || []), ...current])].sort((a, b) => a.localeCompare(b));
+  if (names.length === 0) { vscode.window.showInformationMessage('DTL Reader: this project has no Dialogic characters (project.godot dch_directory).'); return; }
+  const picked = await vscode.window.showQuickPick(names.map(name => ({ label: name, picked: current.has(name) })), {
+    canPickMany: true, title: 'Characters whose lines count as narration', placeHolder: 'A narrator character, an inner voice...',
+  });
+  if (!picked) { return; }
+  const config = vscode.workspace.getConfiguration('dtlReader');
+  await config.update('narratorCharacters', picked.map(item => item.label), vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+  updateWordCount();
+}
+
 Object.assign(module.exports, {
+  readingTime,
+  showWordCountDetails,
+  pickNarrators,
   readableText,
   countWords,
   shownText,
