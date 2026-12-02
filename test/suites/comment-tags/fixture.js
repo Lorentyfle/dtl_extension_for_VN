@@ -1,6 +1,5 @@
-// Adds to the copy of test-room (2.6.0, M6): an addon declaring comment tags,
-// block tags and a translation tag kind (like a story map), its sheet, and a
-// timeline using them right and wrong.
+// Adds to the copy of test-room (2.6.0, M6): an addon declaring comment tags
+// and block tags, and a timeline using them right and wrong.
 
 const fs = require('fs');
 const path = require('path');
@@ -18,24 +17,11 @@ const SYNTAX = {
     region: { doc: 'A box on the story map.', block: 'end_region', unclosed: 'until_next', above: ['label'],
       args: [{ name: 'id', role: 'id' }, { name: 'title', role: 'string', rest: true, optional: true }], show: { fold: true, outline: true } },
   },
-  translation_tags: {
-    story_map: {
-      doc: 'The label\'s name, description and hints on the story map.',
-      word: '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$',
-      above: ['label'],
-      new: 'TL_{TIMELINE}_{NAME}',
-      new_without_display: 'TL_{TIMELINE}_{RANDOM}',
-      subtags: { hint: { key: 'h_{tag}_{id}', key_without_id: 'h_{tag}' } },
-      keys: [{ key: '{tag}', doc: 'name', fill: 'display' }, { key: 'd_{tag}', doc: 'description' }],
-      sheet: { path: 'res://translations/story_default.csv', tres: 'res://story_map_config.tres', property: 'timeline_translation_sheet' },
-      exclude_files: ['res://timelines/npc_*.dtl'],
-    },
-  },
 };
 
 const LINES = [
   '## @region forest The forest',                 // 0  ok (region until the next one / end)
-  '## TL_TAGS_START @hint @hint(LOCKED) free text', // 1  ok tag; keys missing from the sheet: h_..._LOCKED
+  '## a plain doc comment',                       // 1  not a tag
   'label start (The Start)',                       // 2
   'TestCharacter: hi',                             // 3
   '## @minor',                                     // 4  commentTagPlacement (above a text line)
@@ -51,14 +37,14 @@ const LINES = [
   '## @end_region',                                // 14 ok, closes the region
   '## @end_region',                                // 15 commentTagBlock (closes nothing)
   '## @frobnicate',                                // 16 commentTagUnknown
-  '## TL_TAGS_SECRET',                             // 17
+  '## another plain comment',                      // 17
   '## @hide not found yet',                        // 18 hide attached: the label's section (19-21)
   'label secret (Secret)',                         // 19
   'TestCharacter: secret',                         // 20
   'TestCharacter: more secret',                    // 21
-  'label final (The Final)',                       // 22 translationTagMissing
+  'label final (The Final)',                       // 22
   'TestCharacter: end',                            // 23
-  '## TL_TAGS_START',                              // 24 translationTag (twice in the project)
+  '## a third plain comment',                      // 24
   'label again',                                   // 25
   '## @writes Global.hearts 1',                    // 26 commentTagArgument ("=" missing)
   'TestCharacter: x',                              // 27
@@ -105,10 +91,6 @@ exports.prepare = root => {
   const at = (...parts) => path.join(root, ...parts);
   fs.mkdirSync(at('addons', 'story_map'), { recursive: true });
   fs.writeFileSync(at('addons', 'story_map', 'dtl_syntax.json'), JSON.stringify(SYNTAX, null, 2));
-  fs.writeFileSync(at('story_map_config.tres'), '[gd_resource type="Resource" format=3]\n\n[resource]\ntimeline_translation_sheet = "res://translations/story_timelines.csv"\n');
-  fs.mkdirSync(at('translations'), { recursive: true });
-  fs.writeFileSync(at('translations', 'story_timelines.csv'), 'keys,en,fr\nTL_TAGS_START,The Start,Le début\nd_TL_TAGS_START,,\nh_TL_TAGS_START,Go east,\nTL_TAGS_SECRET,Secret,\nd_TL_TAGS_SECRET,,\n');
   fs.writeFileSync(at('timelines', 'tags.dtl'), LINES.join('\n') + '\n');
   fs.writeFileSync(at('timelines', 'review.dtl'), LINES2.join('\n') + '\n');
-  fs.writeFileSync(at('timelines', 'npc_guard.dtl'), 'label talk\nTestCharacter: halt\n'); // excluded: no translationTagMissing
 };

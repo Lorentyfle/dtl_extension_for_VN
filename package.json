@@ -339,10 +339,6 @@
         "icon": "$(debug-start)"
       },
       {
-        "command": "dtlReader.addTranslationKeys",
-        "title": "DTL Reader: Add translation tag keys to the sheet"
-      },
-      {
         "command": "dtlReader.deadBranchReport",
         "title": "DTL Reader: Dead branch report"
       },
@@ -387,10 +383,6 @@
         {
           "command": "dtlReader.playTimelineFromLine",
           "when": "editorLangId == dtl"
-        },
-        {
-          "command": "dtlReader.addTranslationKeys",
-          "when": "false"
         },
         {
           "command": "dtlReader.addTextTag",
@@ -1405,45 +1397,6 @@
             "description": "A comment tag's arguments: missing, too many, not a number, or a variable the project doesn't declare.",
             "order": 71
           },
-          "dtlReader.diagnostics.translationTag": {
-            "type": "string",
-            "enum": [
-              "error",
-              "warning",
-              "information",
-              "hint",
-              "off"
-            ],
-            "default": "error",
-            "description": "A translation key written in a `##` line (an addon's \"translation_tags\", such as `## QUEST_FIND_SWORD @step(1)` for a quest log) used twice in the project, or with a bad sub-tag.",
-            "order": 72
-          },
-          "dtlReader.diagnostics.translationTagSheet": {
-            "type": "string",
-            "enum": [
-              "error",
-              "warning",
-              "information",
-              "hint",
-              "off"
-            ],
-            "default": "warning",
-            "description": "A translation tag's keys missing from its sheet (quick fix: add them).",
-            "order": 73
-          },
-          "dtlReader.diagnostics.translationTagMissing": {
-            "type": "string",
-            "enum": [
-              "error",
-              "warning",
-              "information",
-              "hint",
-              "off"
-            ],
-            "default": "hint",
-            "description": "A line that needs a translation key (the kind of line its \"above\" names) has none (quick fix: add one, or one to every untagged line of the file).",
-            "order": 74
-          },
           "dtlReader.commentTags": {
             "type": "object",
             "default": {},
@@ -1468,19 +1421,6 @@
             "default": "off",
             "markdownDescription": "An `if` / `elif` / `else` / choice that can never run because of the values its variables can have, counted over every write of the whole project (timelines, scripts, scenes, resources, mods). Anything the reader doesn't fully understand makes a variable \"anything possible\", and it is never flagged. Each hit lists its proof. **Off by default:** run *DTL Reader: Dead branch report* and judge its hits first. `## @not_dead` above a line silences it.",
             "order": 75
-          },
-          "dtlReader.diagnostics.translationTagPlacement": {
-            "type": "string",
-            "enum": [
-              "error",
-              "warning",
-              "information",
-              "hint",
-              "off"
-            ],
-            "default": "warning",
-            "description": "A translation key not just above the kind of line its \"above\" names: its tool doesn't read it there.",
-            "order": 72
           },
           "dtlReader.textTags": {
             "type": "array",

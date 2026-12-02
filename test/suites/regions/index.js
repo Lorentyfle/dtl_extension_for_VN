@@ -36,6 +36,9 @@ exports.run = suite(async () => {
 
   const completion = async (line, character, trigger) => ((await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, new vscode.Position(line, character), trigger)) || { items: [] }).items.map(labelOf);
   check('#region-x is not a region; a comment after #endregion is ignored', !tags.parseTagLine('#region-x') && tags.parseTagLine('#endregion # done').argsText === '');
+  const hovers = (await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, new vscode.Position(5, 3))) || [];
+  const hoverText = hovers.map(h => h.contents.map(c => (typeof c === 'string' ? c : c.value)).join(' ')).join(' ');
+  check('hover on a Godot #endregion line: written #region, its range exactly "#endregion"', hovers.length > 0 && /^\s*```dtl\s+#region /.test(hoverText) && hovers[0].range.end.character - hovers[0].range.start.character === 10, { hoverText, range: hovers[0] && hovers[0].range });
   const godot = await completion(20, 1);
   check('# suggests region and "endregion Never closed"', godot.includes('region') && godot.includes('endregion Never closed'), godot);
   const tagged = await completion(21, 4, '@');

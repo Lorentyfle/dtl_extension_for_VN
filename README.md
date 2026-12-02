@@ -147,14 +147,13 @@ Many custom events take an id: an item, an achievement, a background. A JSON fil
 
 ## Teaching DTL Reader your addon's syntax
 
-Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read, texts translated by your own tools. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`) tells the reader how to read those. Every part is optional:
+Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`) tells the reader how to read those. Every part is optional:
 
 | Part | What it is for |
 |---|---|
 | `events` | An event that reads its own line instead of a `[shortcode]`, and the role of a shortcode's parameters |
 | `roles` | Kinds of values of your own, with a colour |
 | `comment_tags` | `## @tag` lines your tools read, including blocks with a start and an end |
-| `translation_tags` | Translation keys your own tools use, written in `##` lines |
 | `text_tags` | Your own tags inside dialogue that aren't BBCode (no closing tag needed) |
 | `deadbranch` | What the dead-branch check should know about your game |
 
@@ -222,41 +221,6 @@ Ada: I remember this street...
 **Blocks** fold, show in the outline (nested as written), and get a bracket in the gutter beside their lines. Each nesting level has its own lane and line style (`dtlReader.blockBarStyle`). A block on its own has your theme's tag colour, and nested ones get one colour per tag. Its closing line says what it closes (`◂ @flashback (line 3)`). `dtlReader.commentTags` changes a tag's look, `dtlReader.blockArgumentsInBarColor` colours its arguments like its bar, and `dtlReader.blockBars` turns the bars off.
 
 DTL Reader has one tag of its own: `## @not_dead`, for the dead-branch check (see [Error checking](#error-checking)).
-
-### Translation keys for your own tools
-
-Dialogic translates what it shows (dialogue, choices) with the `#id:` it adds at the end of each line. Your game may also show texts of its own that belong to a place in a timeline: a quest log entry, a chapter-select title, a page of a codex. A common way is to write a key in a `##` line above that place. Your tool reads the key, and looks up its texts in a CSV of its own.
-
-`translation_tags` tells DTL Reader what such keys look like. It then shows their texts on hover, checks them, and adds missing keys for you. For a quest log:
-
-```
-## QUEST_FIND_SWORD @step(1)
-label smithy (The smithy)
-```
-
-```json
-"translation_tags": {
-  "quests": {
-    "word": "^QUEST_[A-Z0-9_]+$",
-    "above": ["label"],
-    "keys": [{ "key": "{tag}", "doc": "title", "fill": "display" }, { "key": "{tag}_desc", "doc": "description" }],
-    "subtags": { "step": { "key": "{tag}_step_{id}" } },
-    "sheet": "res://translations/quests.csv",
-    "new": "QUEST_{NAME}"
-  }
-}
-```
-
-- `word`: a regular expression. The first word after `##` that matches it is a key of this kind, and its `@step(1)` sub-tags follow it.
-- `keys` and `subtags`: the rows each key owns in the CSV (`{tag}`, `{id}`). `"fill": "display"` puts the label's display name in the first language when a row is added.
-- `sheet`: the CSV (a `keys` column, then one column per language). It can also be read from a `.tres` setting: `{ "path": "...", "tres": "res://my_tool.tres", "property": "csv_path" }`.
-- `new` (and `new_without_display`): how a new key is named, with `{TIMELINE}`, `{NAME}`, `{DISPLAY}`, `{RANDOM}`, made unique with `_2`, `_3`...
-- `files` / `exclude_files`: `res://` globs (`*`, `**`) limiting where a line without a key is pointed out.
-
-What you get:
-- **Hover:** each row and its text in every language.
-- **Checks:** a key used twice, a key not just above its line, a bad sub-tag, rows missing from the CSV, a line that has no key yet (a hint).
-- **Quick fixes:** add a key to one line, or to every line of the file that lacks one, and add its rows to the CSV. New rows only: existing texts are never touched.
 
 ### Your own tags inside dialogue
 
@@ -417,9 +381,6 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | A comment tag above the wrong kind of line, or outside its block; a `#` line that cuts an `elif` / `else` off from its `if` | warning |
 | A region left open, a closing line naming another region, or one with no region open | warning |
 | A comment tag's arguments: missing, too many, not a number, an unknown variable | error |
-| A translation tag used twice in the project, or with a bad sub-tag id | error |
-| A translation tag not just above the line its kind names | warning |
-| A translation tag's keys missing from its sheet | warning |
 | A line that needs a translation key (the kind of line its `above` names) has none | hint |
 | **`deadBranch`**: an `if` / `elif` / `else` / choice no value can reach, counted over every write of the whole project (timelines, scripts, scenes, resources, mods, in any order). Anything the reader doesn't fully understand makes a variable "anything possible", never flagged; a script building variable names makes every variable so (list it in `deadbranch.ignore_writers` if it is a tool). Each hit lists its proof, with links. Faded like unreachable code. `## @not_dead` above the line silences it. Run **DTL Reader: Dead branch report** and judge its hits before turning it on | off |
 

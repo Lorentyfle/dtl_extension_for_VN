@@ -1,9 +1,9 @@
 // -----------------------------------------------------------------------------
 // Comment tags (2.6.0): `## @tag args` lines an addon declares in its
-// dtl_syntax.json ("comment_tags"), block tags (`## @machine` ...
-// `## @end_machine`), and translation tags (`## TL_KEY @hint(ID)`, the
-// "translation_tags" of an addon such as a story map). Dialogic reads all of
-// them as comments: they cost nothing in the game; the addon reads them.
+// dtl_syntax.json ("comment_tags"), block tags (`## @flashback` ...
+// `## @end_flashback`), and the built-in regions (`## @region` / Godot's
+// `#region`). Dialogic reads all of them as comments: they cost nothing in
+// the game; the addon (or the reader) reads them.
 //
 //   "comment_tags": {
 //     "machine": {"block": "end_machine", "unclosed": "error",
@@ -16,13 +16,6 @@
 //     "hide":    {"block": "end_hide", "unclosed": "attached", "show": {"fold": true, "faded": true}},
 //     "region":  {"block": "end_region", "unclosed": "until_next", "above": ["label"]}
 //   },
-//   "translation_tags": {
-//     "story_map": {"word": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$", "above": ["label"],
-//                   "new": "TL_{TIMELINE}_{DISPLAY}", "new_without_display": "TL_{TIMELINE}_{RANDOM}",
-//                   "subtags": {"hint": {"key": "h_{tag}_{id}", "key_without_id": "h_{tag}"}},
-//                   "keys": [{"key": "{tag}", "doc": "name", "fill": "display"}, {"key": "d_{tag}", "doc": "description"}],
-//                   "sheet": {"path": "res://...csv", "tres": "res://story_map_config.tres", "property": "timeline_translation_sheet"}}
-//   }
 //
 // unclosed: what a block left open means - "error" (the default), "until_next"
 // (it ends at the next tag of its kind at its indentation, or the end of the
@@ -52,12 +45,6 @@ const GODOT_END_REGION = 'end_region (#endregion)';
 /** How a block is written, for the outline and its closing line: "#region" or "@tag". */
 const blockLabel = block => (block.godot ? '#region' : `@${block.name}`);
 
-/** Godot's capitalize() for a label name ("after_chase" -> "After Chase"), as the story map's tag tool fills a name. */
-const capitalize = name => name.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])/g, '$1 $2').trim().split(/\s+/).map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ');
-
-/** A tag word, as the story map's tool makes one: capitals, digits, single "_" (StoryTrTagTool.tag_word). */
-const tagWord = text => (text.toUpperCase().replace(/[^A-Z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'X');
-
 // =============================================================================
 // DEFINITIONS
 // =============================================================================
@@ -68,11 +55,6 @@ function tagDefinitions() {
   const out = new Map(Object.entries(BUILT_IN_TAGS));
   for (const [name, definition] of addonSyntax.commentTags) { out.set(name, definition); }
   return out;
-}
-
-/** @returns {Map<string, object>} the translation tag kinds, by name */
-function translationDefinitions() {
-  return require('./addon-syntax').translationTags;
 }
 
 /** Whether any addon declares comment tags (else an unknown tag is no one's business). */
@@ -238,11 +220,11 @@ function scopeEnd(lines, line) {
 }
 
 /**
- * Every comment tag, block and translation tag of a timeline, and their
+ * Every comment tag and block of a timeline, and their
  * problems.
  *
  * @param {string[]} lines
- * @returns {{tags: object[], blocks: object[], translations: object[], problems: {line: number, start: number, end: number, check: string, message: string}[]}}
+ * @returns {{tags: object[], blocks: object[], problems: {line: number, start: number, end: number, check: string, message: string}[]}}
  */
 function scanTimeline(lines) {
   const definitions = tagDefinitions();
@@ -256,7 +238,6 @@ function scanTimeline(lines) {
   }
   const tags = [];
   const blocks = [];
-  const translations = [];
   const problems = [];
   const open = []; // the open blocks, innermost last
   const problem = (line, start, end, check, message) => problems.push({ line, start, end: Math.max(end, start + 1), check, message });
@@ -274,11 +255,6 @@ function scanTimeline(lines) {
 
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line];
-    const translation = parseTranslationLine(text);
-    if (translation) {
-      translations.push({ line, ...translation });
-      continue;
-    }
     const tag = parseTagLine(text);
     if (!tag) { continue; }
     if (tag.godot && addonRegion) { tag.name = tag.name === 'region' ? GODOT_REGION : GODOT_END_REGION; }
@@ -356,7 +332,7 @@ function scanTimeline(lines) {
   }
   for (const block of open) { closeUnclosed(block, lines.length - 1, lines, problem); }
   blocks.sort((a, b) => a.line - b.line);
-  return { tags, blocks, translations, problems };
+  return { tags, blocks, problems };
 }
 
 /**
@@ -379,108 +355,6 @@ function closeUnclosed(block, lastLine, lines, problem) {
     block.unclosedError = true;
     problem(block.line, block.nameStart - 1, block.nameStart + block.name.length, block.definition.check || 'commentTagBlock',
       block.godot ? '#region is never closed: add #endregion (or ## @end_region) after its last line.' : unclosed === 'attached' ? `@${block.name} is attached to nothing (no line just below it) and no @${block.definition.block} closes it.` : `@${block.name} is never closed: add @${block.definition.block} after its last line.`);
-  }
-}
-
-// =============================================================================
-// TRANSLATION TAGS
-// =============================================================================
-
-/**
- * A translation tag line (`## TL_KEY @hint @hint(ID) free comment`): the
- * first word after `##` matches a declared kind's "word".
- *
- * @param {string} text
- * @returns {{kind: string, definition: object, tag: string, tagStart: number, hints: {id: string, start: number, end: number}[], problems: {message: string, start: number, end: number}[]} | null}
- */
-function parseTranslationLine(text) {
-  const match = /^(\s*)##\s*([^\s@#][^\s]*)(.*)$/.exec(text);
-  if (!match || /^\s*###/.test(text)) { return null; }
-  for (const [kind, definition] of translationDefinitions()) {
-    let pattern;
-    try { pattern = new RegExp(String(definition.word || '^$')); } catch (error) { continue; }
-    if (!pattern.test(match[2])) { continue; }
-    const tagStart = text.indexOf(match[2], match[1].length + 2);
-    const hints = [];
-    const problems = [];
-    const subtags = definition.subtags && typeof definition.subtags === 'object' ? definition.subtags : {};
-    // The sub-tags right after the tag; the first other word starts the free comment.
-    let offset = tagStart + match[2].length;
-    for (;;) {
-      const sub = /^\s+@([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?(?=\s|$)/.exec(text.slice(offset));
-      if (!sub || !subtags[sub[1]]) { break; }
-      const start = offset + sub[0].indexOf('@');
-      const id = (sub[2] || '').trim();
-      if (id !== '' && !/^[A-Za-z0-9_]+$/.test(id)) {
-        problems.push({ message: `${sub[1]} id "${id}" must be letters, digits and _`, start, end: offset + sub[0].length });
-      } else if (hints.some(hint => hint.name === sub[1] && hint.id === id)) {
-        problems.push({ message: id === '' ? `two @${sub[1]} without id (only one @${sub[1]} / @${sub[1]}() is allowed)` : `@${sub[1]} id "${id}" used twice`, start, end: offset + sub[0].length });
-      } else {
-        hints.push({ name: sub[1], id, start, end: offset + sub[0].length });
-      }
-      offset += sub[0].length;
-    }
-    return { kind, definition, tag: match[2], tagStart, hints, problems };
-  }
-  return null;
-}
-
-/**
- * The keys a translation tag gives: its own keys, then one per sub-tag.
- *
- * @param {object} definition
- * @param {string} tag
- * @param {{name: string, id: string}[]} hints
- * @returns {{key: string, doc: string, fill: string}[]}
- */
-function keysOf(definition, tag, hints) {
-  const out = [];
-  for (const key of Array.isArray(definition.keys) ? definition.keys : [{ key: '{tag}' }]) {
-    out.push({ key: String(key.key || '{tag}').replace(/\{tag\}/g, tag), doc: String(key.doc || ''), fill: String(key.fill || '') });
-  }
-  const subtags = definition.subtags && typeof definition.subtags === 'object' ? definition.subtags : {};
-  for (const hint of hints) {
-    const sub = subtags[hint.name] || {};
-    const pattern = hint.id === '' ? String(sub.key_without_id || sub.key || '{tag}') : String(sub.key || '{tag}_{id}');
-    out.push({ key: pattern.replace(/\{tag\}/g, tag).replace(/\{id\}/g, hint.id), doc: hint.name + (hint.id ? ` (${hint.id})` : ''), fill: '' });
-  }
-  return out;
-}
-
-/** The translation sheets read (path -> rows), refreshed with the project. @type {Map<string, {rows: string[][], keys: Map<string, string[]>}>} */
-const sheets = new Map();
-/** Each translation kind's resolved sheet path. @type {Map<string, string>} */
-const sheetPaths = new Map();
-
-/**
- * Re-read the translation kinds' sheets (the path may come from a .tres
- * setting, like the story map's StoryMapConfig).
- */
-async function refreshTranslationSheets() {
-  sheets.clear();
-  sheetPaths.clear();
-  if (!state.projectRootUri) { return; }
-  const project = require('../project');
-  const { parseCsv } = require('../translation/translations');
-  for (const [kind, definition] of translationDefinitions()) {
-    const sheet = definition.sheet;
-    let resPath = typeof sheet === 'string' ? sheet : sheet && typeof sheet.path === 'string' ? sheet.path : '';
-    if (sheet && typeof sheet.tres === 'string' && typeof sheet.property === 'string') {
-      try {
-        const text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(sheet.tres))).toString('utf8');
-        const found = new RegExp(`(?:^|\\n)${sheet.property}\\s*=\\s*"([^"]*)"`).exec(text);
-        if (found) { resPath = found[1]; }
-      } catch (error) { /* the .tres is missing: its default path */ }
-    }
-    if (!resPath) { continue; }
-    sheetPaths.set(kind, resPath);
-    if (sheets.has(resPath)) { continue; }
-    try {
-      const rows = parseCsv(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8'));
-      sheets.set(resPath, { rows, keys: new Map(rows.slice(1).map(row => [row[0], row.slice(1)])) });
-    } catch (error) {
-      sheets.set(resPath, { rows: [], keys: new Map(), missing: true });
-    }
   }
 }
 
@@ -521,61 +395,7 @@ function findCommentTagDiagnostics(document) {
       problems.pushDiagnostic(diagnostics, 'commentTagArgument', new vscode.Range(tag.line, arg.start, tag.line, arg.start + arg.text.length), `@${tag.name}: "${path}" is not a Dialogic variable of this project.`);
     }
   }
-  findTranslationDiagnostics(document, lines, scan, diagnostics, problems);
   return diagnostics;
-}
-
-/**
- * The translation tags' checks: a label without one, one twice in the
- * project, one not above what its kind wants, its keys missing from the sheet.
- */
-function findTranslationDiagnostics(document, lines, scan, diagnostics, problems) {
-  const definitions = translationDefinitions();
-  if (definitions.size === 0) { return; }
-  const push = (check, line, start, end, message) => problems.pushDiagnostic(diagnostics, check, new vscode.Range(line, start, line, Math.max(end, start + 1)), message);
-  const counts = problems.oncePerRound('translationTagCounts', () => projectTranslationTags());
-  const tagged = new Set();
-  for (const found of scan.translations) {
-    const end = found.tagStart + found.tag.length;
-    for (const issue of found.problems) { push('translationTag', found.line, issue.start, issue.end, `${found.tag}: ${issue.message}.`); }
-    const above = asList(found.definition.above);
-    const target = attachedLine(lines, found.line);
-    const kind = target === -1 ? null : lineKind(lines[target]);
-    if (above.length > 0 && !above.includes('any') && !above.includes(kind)) {
-      push('translationTagPlacement', found.line, found.tagStart, end, `${found.tag} must be in the comment block just above a ${above.join(' / ')} line: the ${found.kind} tool reads it there only.`);
-    } else if (target !== -1) {
-      if (tagged.has(target)) { push('translationTag', found.line, found.tagStart, end, `The ${lines[target].trim().split(/\s+/)[0]} below already has a ${found.kind} tag above it: only the nearest one is read.`); }
-      tagged.add(target);
-    }
-    const uses = counts.get(found.tag) || [];
-    if (uses.length > 1) {
-      push('translationTag', found.line, found.tagStart, end, `${found.tag} is used ${uses.length} times in the project (${uses.slice(0, 4).map(use => `${use.timeline}:${use.line + 1}`).join(', ')}): each one needs its own tag, or they share their texts.`);
-    }
-    const sheetPath = sheetPaths.get(found.kind);
-    const sheet = sheetPath && sheets.get(sheetPath);
-    if (sheet) {
-      const missing = keysOf(found.definition, found.tag, found.hints).filter(key => !sheet.keys.has(key.key)).map(key => key.key);
-      if (missing.length > 0) {
-        push('translationTagSheet', found.line, found.tagStart, end, `${sheet.missing ? `The sheet ${sheetPath} doesn't exist yet` : `Not in ${sheetPath} yet`}: ${missing.join(', ')}.`);
-      }
-    }
-  }
-  // Labels (or whatever a kind goes above) without a tag - in the files the
-  // kind is for ("files" / "exclude_files": res:// globs, * and **).
-  const resPath = require('../project').toResPath(document.uri) || '';
-  for (const [kind, definition] of definitions) {
-    const above = asList(definition.above).filter(what => what !== 'any');
-    if (above.length === 0) { continue; }
-    const files = asList(definition.files);
-    if (files.length > 0 && !files.some(glob => globMatches(glob, resPath))) { continue; }
-    if (asList(definition.exclude_files).some(glob => globMatches(glob, resPath))) { continue; }
-    for (let line = 0; line < lines.length; line++) {
-      if (tagged.has(line) || !above.includes(lineKind(lines[line])) || lines[line].trim().startsWith('#')) { continue; }
-      if (hasTranslationTagAbove(lines, line, kind)) { continue; }
-      const start = indentOf(lines[line]) === 0 ? 0 : lines[line].search(/\S/);
-      push('translationTagMissing', line, start, lines[line].length, `This ${lineKind(lines[line])} has no ${kind} translation tag: its name isn't translated (quick fix: add one).`);
-    }
-  }
 }
 
 /**
@@ -590,40 +410,13 @@ function globMatches(glob, resPath) {
   return new RegExp(`^${pattern}$`, 'i').test(resPath);
 }
 
-/** Whether the comment block just above a line holds a tag of that kind. */
-function hasTranslationTagAbove(lines, line, kind) {
-  for (let above = line - 1; above >= 0; above--) {
-    const text = lines[above].trim();
-    if (!text.startsWith('#')) { return false; }
-    const found = parseTranslationLine(lines[above]);
-    if (found && found.kind === kind) { return true; }
-  }
-  return false;
-}
-
-/** Every translation tag of the project's timelines: tag -> where. @returns {Map<string, {timeline: string, line: number}[]>} */
-function projectTranslationTags() {
-  const out = new Map();
-  for (const [timeline, lines] of require('../project').currentTimelineLines()) {
-    lines.forEach((text, line) => {
-      if (!/^\s*##/.test(text)) { return; }
-      const found = parseTranslationLine(text);
-      if (!found) { return; }
-      if (!out.has(found.tag)) { out.set(found.tag, []); }
-      out.get(found.tag).push({ timeline: timeline.startsWith('file:') ? decodeURIComponent(timeline.split('/').pop()) : timeline, line });
-    });
-  }
-  return out;
-}
-
 // =============================================================================
 // COLOURS, FOLDING, DECORATIONS, OUTLINE
 // =============================================================================
 
 /**
  * The role ranges of the comment tags (for addon-syntax's role colouring):
- * the tag name as `tag`, each argument by its role, a translation tag's word
- * as `id` and its sub-tags as `tag`.
+ * the tag name as `tag`, each argument by its role.
  *
  * @param {string[]} lines
  * @returns {{line: number, start: number, length: number, role: string}[]}
@@ -636,10 +429,6 @@ function commentTagRoleRanges(lines) {
     if (!tag.definition && !tag.isEnd) { continue; }
     out.push({ line: tag.line, start: tag.nameStart - 1, length: tag.tokenLength || tag.name.length + 1, role: 'tag' });
     for (const arg of tag.args) { if (arg.text) { out.push({ line: tag.line, start: arg.start, length: arg.text.length, role: arg.role }); } }
-  }
-  for (const found of scan.translations) {
-    out.push({ line: found.line, start: found.tagStart, length: found.tag.length, role: 'id' });
-    for (const hint of found.hints) { out.push({ line: found.line, start: hint.start, length: hint.end - hint.start, role: 'tag' }); }
   }
   return out;
 }
@@ -1028,34 +817,20 @@ function outlineBlocks(document) {
  */
 function provideCommentTagHover(document, position) {
   const text = document.lineAt(position.line).text;
-  if (!/^\s*##/.test(text)) { return undefined; }
-  const translation = parseTranslationLine(text);
-  if (translation) {
-    const markdown = new vscode.MarkdownString();
-    markdown.appendMarkdown(`**${translation.tag}** _(${translation.kind} translation tag)_\n\n`);
-    if (translation.definition.doc) { markdown.appendMarkdown(`${translation.definition.doc}\n\n`); }
-    const sheetPath = sheetPaths.get(translation.kind);
-    const sheet = sheetPath && sheets.get(sheetPath);
-    const header = sheet && sheet.rows[0] ? sheet.rows[0].slice(1) : [];
-    markdown.appendMarkdown(`Keys${sheetPath ? ` in \`${sheetPath}\`` : ''}:\n\n`);
-    for (const key of keysOf(translation.definition, translation.tag, translation.hints)) {
-      const texts = sheet && sheet.keys.get(key.key);
-      const shown = texts ? texts.map((value, index) => (value ? `${header[index] || index}: ${value}` : '')).filter(Boolean).join(' · ') : '';
-      markdown.appendMarkdown(`- \`${key.key}\`${key.doc ? ` (${key.doc})` : ''}: ${texts ? shown || '_empty_' : '_not in the sheet_'}\n`);
-    }
-    return new vscode.Hover(markdown, new vscode.Range(position.line, translation.tagStart, position.line, translation.tagStart + translation.tag.length));
-  }
+  if (!/^\s*#/.test(text)) { return undefined; } // a ## tag, or Godot's #region / #endregion
   const tag = parseTagLine(text);
   if (!tag) { return undefined; }
   const definitions = tagDefinitions();
   const ends = endTags();
-  const name = definitions.has(tag.name) ? tag.name : ends.get(tag.name);
-  const definition = name && definitions.get(name);
+  const name = tag.godot ? 'region' : definitions.has(tag.name) ? tag.name : ends.get(tag.name);
+  // Godot's #region / #endregion are always the built-in region, as scanTimeline reads them.
+  const definition = tag.godot ? BUILT_IN_TAGS.region : name && definitions.get(name);
   if (!definition) { return undefined; }
   const markdown = new vscode.MarkdownString();
   const specs = Array.isArray(definition.args) ? definition.args : [];
-  markdown.appendCodeblock(`## @${name}${specs.map(spec => ` ${spec.after ? spec.after + ' ' : ''}${spec.optional ? '[' : '<'}${spec.name}${spec.optional ? ']' : '>'}`).join('')}`, 'dtl');
-  if (tag.name !== name) { markdown.appendMarkdown(`Closes the \`@${name}\` block.\n\n`); }
+  const written = tag.godot ? '#region' : `## @${name}`;
+  markdown.appendCodeblock(`${written}${specs.map(spec => ` ${spec.after ? spec.after + ' ' : ''}${spec.optional ? '[' : '<'}${spec.name}${spec.optional ? ']' : '>'}`).join('')}`, 'dtl');
+  if (tag.name !== name) { markdown.appendMarkdown(`Closes the \`${tag.godot ? '#region' : '@' + name}\` block.\n\n`); }
   if (definition.doc) { markdown.appendMarkdown(`${definition.doc}\n\n`); }
   for (const spec of specs) { if (spec.doc) { markdown.appendMarkdown(`- \`${spec.name}\`: ${spec.doc}\n`); } }
   if (typeof definition.block === 'string') {
@@ -1069,7 +844,8 @@ function provideCommentTagHover(document, position) {
     }
   }
   if (definition.source) { markdown.appendMarkdown(`\n\n_Declared by \`${definition.source}\`._`); }
-  return new vscode.Hover(markdown, new vscode.Range(position.line, tag.nameStart - 1, position.line, tag.nameStart + tag.name.length));
+  const end = tag.godot ? tag.nameStart - 1 + tag.tokenLength : tag.nameStart + tag.name.length;
+  return new vscode.Hover(markdown, new vscode.Range(position.line, tag.nameStart - 1, position.line, end));
 }
 
 /**
@@ -1147,182 +923,10 @@ function provideCommentTagCompletions(document, position) {
   return undefined;
 }
 
-// =============================================================================
-// QUICK FIXES: translation tags
-// =============================================================================
-
-/**
- * A new tag for the line (a label): the kind's "new" pattern ({TIMELINE},
- * {DISPLAY}, {NAME}, {RANDOM}), made unique with _2, _3... like the story
- * map's tool.
- *
- * @param {object} definition
- * @param {string} lineText
- * @param {vscode.TextDocument} document
- * @param {Set<string>} taken
- * @returns {string}
- */
-function newTranslationTag(definition, lineText, document, taken) {
-  const { name: labelName, display } = labelParts(lineText);
-  const name = labelName || lineText.trim().split(/\s+/).slice(0, 3).join(' ');
-  const timeline = tagWord(document.uri.path.split('/').pop().replace(/\.[^.]*$/, ''));
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const random = () => Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  const pattern = String(display ? definition.new || 'TL_{TIMELINE}_{NAME}' : definition.new_without_display || definition.new || 'TL_{TIMELINE}_{RANDOM}');
-  const base = pattern.replace(/\{TIMELINE\}/g, timeline).replace(/\{DISPLAY\}/g, tagWord(display || name)).replace(/\{NAME\}/g, tagWord(name)).replace(/\{RANDOM\}/g, random());
-  let tag = base;
-  for (let n = 2; taken.has(tag); n++) { tag = `${base}_${n}`; }
-  taken.add(tag);
-  return tag;
-}
-
-/**
- * The quick fixes of a translationTagMissing / translationTagSheet diagnostic.
- *
- * @param {vscode.TextDocument} document
- * @param {vscode.Diagnostic} diagnostic
- * @returns {vscode.CodeAction[]}
- */
-function translationTagFixes(document, diagnostic) {
-  const actions = [];
-  const definitions = translationDefinitions();
-  if (diagnostic.code === 'translationTagMissing') {
-    const lines = syntax.documentLines(document);
-    for (const [kind, definition] of definitions) {
-      const above = asList(definition.above);
-      if (!above.includes(lineKind(lines[diagnostic.range.start.line]))) { continue; }
-      const taken = new Set([...projectTranslationTags().keys(), ...sheetKeys(kind)]);
-      const one = new vscode.WorkspaceEdit();
-      const line = diagnostic.range.start.line;
-      const indent = lines[line].match(/^\s*/)[0];
-      const tag = newTranslationTag(definition, lines[line], document, taken);
-      const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-      one.insert(document.uri, new vscode.Position(line, 0), `${indent}## ${tag}${eol}`);
-      const action = new vscode.CodeAction(`Add the ${kind} translation tag ${tag}`, vscode.CodeActionKind.QuickFix);
-      action.edit = one;
-      action.diagnostics = [diagnostic];
-      action.isPreferred = true;
-      action.command = { command: 'dtlReader.addTranslationKeys', title: 'Add the keys to the sheet', arguments: [kind, [{ tag, hints: [], name: nameOfLine(lines[line]) }]] };
-      actions.push(action);
-
-      const all = new vscode.WorkspaceEdit();
-      const added = [];
-      const allTaken = new Set([...projectTranslationTags().keys(), ...sheetKeys(kind)]);
-      for (let other = 0; other < lines.length; other++) {
-        if (!above.includes(lineKind(lines[other])) || lines[other].trim().startsWith('#') || hasTranslationTagAbove(lines, other, kind)) { continue; }
-        const otherTag = newTranslationTag(definition, lines[other], document, allTaken);
-        all.insert(document.uri, new vscode.Position(other, 0), `${lines[other].match(/^\s*/)[0]}## ${otherTag}${eol}`);
-        added.push({ tag: otherTag, hints: [], name: nameOfLine(lines[other]) });
-      }
-      if (added.length > 1) {
-        const allAction = new vscode.CodeAction(`Add a ${kind} translation tag to all ${added.length} untagged lines of this file`, vscode.CodeActionKind.QuickFix);
-        allAction.edit = all;
-        allAction.diagnostics = [diagnostic];
-        allAction.command = { command: 'dtlReader.addTranslationKeys', title: 'Add the keys to the sheet', arguments: [kind, added] };
-        actions.push(allAction);
-      }
-    }
-  }
-  if (diagnostic.code === 'translationTagSheet') {
-    const found = parseTranslationLine(document.lineAt(diagnostic.range.start.line).text);
-    if (found) {
-      const target = attachedLine(syntax.documentLines(document), diagnostic.range.start.line);
-      const action = new vscode.CodeAction(`Add ${found.tag}'s keys to ${sheetPaths.get(found.kind)}`, vscode.CodeActionKind.QuickFix);
-      action.command = { command: 'dtlReader.addTranslationKeys', title: 'Add the keys to the sheet', arguments: [found.kind, [{ tag: found.tag, hints: found.hints, name: target === -1 ? '' : nameOfLine(document.lineAt(target).text) }]] };
-      action.diagnostics = [diagnostic];
-      action.isPreferred = true;
-      actions.push(action);
-    }
-  }
-  return actions;
-}
-
-/** The name a tag's "display" key is filled with: a label's display name, else its name capitalized. */
-function nameOfLine(text) {
-  const { name, display } = labelParts(text);
-  return name ? display || capitalize(name) : '';
-}
-
-/**
- * A label line's name and display name, as the story map reads them
- * (StoryTrTagTool.labels_of): the display name is between the first "(" and
- * a ")" ending the line; a trailing #id: is ignored.
- *
- * @param {string} text
- * @returns {{name: string, display: string}}
- */
-function labelParts(text) {
-  const stripped = text.trim().replace(/\s+#id:\S+\s*$/, '').trim();
-  if (!/^label\s/.test(stripped)) { return { name: '', display: '' }; }
-  const rest = stripped.slice(6).trim();
-  const paren = rest.indexOf('(');
-  const display = paren !== -1 && rest.endsWith(')') ? rest.slice(paren + 1, -1).trim() : '';
-  return { name: rest.split(' ')[0].split('(')[0], display };
-}
-
-/** The keys already in a translation kind's sheet (taken as tag names too, like the tool does). */
-function sheetKeys(kind) {
-  const sheet = sheets.get(sheetPaths.get(kind));
-  return sheet ? [...sheet.keys.keys()] : [];
-}
-
-/**
- * Add tags' keys to their kind's sheet (the command the quick fixes run):
- * new rows only, existing texts kept, the "display" key filled in the first
- * language. Creates the sheet with a "keys,en" header when it doesn't exist.
- *
- * @param {string} kind
- * @param {{tag: string, hints: {name: string, id: string}[], name: string}[]} entries
- */
-async function addTranslationKeys(kind, entries) {
-  const definition = translationDefinitions().get(kind);
-  const sheetPath = sheetPaths.get(kind);
-  if (!definition || !sheetPath || !state.projectRootUri) { return; }
-  const project = require('../project');
-  const { parseCsv, serializeCsv } = require('../translation/translations');
-  const uri = project.resolveResourcePath(sheetPath);
-  let text = '';
-  try { text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8'); } catch (error) { text = ''; }
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  let header = ['keys', 'en'];
-  if (!text) {
-    const folder = sheetPath.slice(0, sheetPath.lastIndexOf('/') + 1);
-    const other = state.cachedResourcePaths.find(resPath => resPath.startsWith(folder) && resPath !== sheetPath && /\.csv$/i.test(resPath) && !resPath.slice(folder.length).includes('/'));
-    if (other) {
-      try {
-        const first = parseCsv(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(other))).toString('utf8'))[0];
-        if (first && first.length > 1) { header = first; }
-      } catch (error) { /* the default header */ }
-    }
-  }
-  const rows = text ? parseCsv(text).filter(row => row.length > 1 || row[0] !== '') : [header];
-  const width = rows[0].length;
-  const existing = new Set(rows.slice(1).map(row => row[0]));
-  let added = 0;
-  for (const entry of entries) {
-    for (const key of keysOf(definition, entry.tag, entry.hints || [])) {
-      if (existing.has(key.key)) { continue; }
-      const row = new Array(width).fill('');
-      row[0] = key.key;
-      if (key.fill === 'display' && width > 1) { row[1] = entry.name || ''; }
-      rows.push(row);
-      existing.add(key.key);
-      added++;
-    }
-  }
-  if (added === 0) { return; }
-  await vscode.workspace.fs.writeFile(uri, Buffer.from(serializeCsv(rows, eol), 'utf8'));
-  await refreshTranslationSheets();
-  require('../diagnostics/index').refreshAllDiagnostics();
-  vscode.window.setStatusBarMessage(`DTL Reader: ${added} key(s) added to ${sheetPath}`, 4000);
-}
-
 Object.assign(module.exports, {
   BUILT_IN_TAGS,
   parseTagLine,
-  parseTranslationLine,
   scanTimeline,
-  keysOf,
   commentTagRoleRanges,
   findCommentTagDiagnostics,
   provideFoldingRanges,
@@ -1336,10 +940,5 @@ Object.assign(module.exports, {
   outlineBlocks,
   provideCommentTagHover,
   provideCommentTagCompletions,
-  refreshTranslationSheets,
-  translationTagFixes,
-  addTranslationKeys,
-  capitalize,
-  tagWord,
   globMatches,
 });

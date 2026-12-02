@@ -70,10 +70,6 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   regionBlock: 'warning',
   commentTagPlacement: 'warning',
   commentTagArgument: 'error',
-  translationTag: 'error',
-  translationTagPlacement: 'warning',
-  translationTagSheet: 'warning',
-  translationTagMissing: 'hint',
   deadBranch: 'off',
 };
 

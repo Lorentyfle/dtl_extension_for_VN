@@ -251,14 +251,13 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: addonSyntax.provideLineEventCompletions }, ' ', '[', '=', '"'),
     vscode.languages.registerHoverProvider('dtl', { provideHover: addonSyntax.provideLineEventHover })
   );
-  // 2.6.0: ## comment tags, block tags and translation tags (features/comment-tags.js).
+  // 2.6.0: ## comment tags, block tags and regions (features/comment-tags.js).
   const commentTags = require('./features/comment-tags');
   const refreshBlocks = () => vscode.window.visibleTextEditors.forEach(commentTags.updateBlockDecorations);
   context.subscriptions.push(
     vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges }),
     vscode.languages.registerHoverProvider('dtl', { provideHover: commentTags.provideCommentTagHover }),
     vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' '),
-    vscode.commands.registerCommand('dtlReader.addTranslationKeys', commentTags.addTranslationKeys),
     vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
     vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),
     vscode.workspace.onDidChangeTextDocument(event => {
@@ -315,12 +314,6 @@ function activate(context) {
       if (event.affectsConfiguration('dtlReader.diagnostics.deadBranch')) { await deadBranch.refreshDeadBranchSources(); problems.refreshAllDiagnostics(); }
     })
   );
-  const sheetWatcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
-  const refreshSheets = async () => { await commentTags.refreshTranslationSheets(); problems.refreshAllDiagnostics(); };
-  sheetWatcher.onDidChange(refreshSheets);
-  sheetWatcher.onDidCreate(refreshSheets);
-  sheetWatcher.onDidDelete(refreshSheets);
-  context.subscriptions.push(sheetWatcher);
   refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
