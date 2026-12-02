@@ -257,7 +257,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges }),
     vscode.languages.registerHoverProvider('dtl', { provideHover: commentTags.provideCommentTagHover }),
-    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' '),
+    vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' ', '#'),
     vscode.commands.registerCommand('dtlReader.addTranslationKeys', commentTags.addTranslationKeys),
     vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
     vscode.window.onDidChangeActiveColorTheme(() => { commentTags.resetBlockDecorations(); refreshBlocks(); }),

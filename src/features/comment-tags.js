@@ -37,6 +37,11 @@ const syntax = require('../timeline/syntax');
 
 /** Tags the reader itself knows, whatever the addons declare. */
 const BUILT_IN_TAGS = {
+  // A reading aid, like Godot's #region / #endregion (both spellings are read):
+  // folds, shows in the outline and gets the gutter bracket. An addon's own
+  // "region" (in its dtl_syntax.json) replaces it.
+  region: { doc: 'A region of the timeline, to fold and find it in the outline (like Godot\'s `#region`). Close it with `## @end_region` (or `#endregion`); the name there is optional, and checked when written.', block: 'end_region', unclosed: 'error', check: 'regionBlock',
+    args: [{ name: 'name', role: 'string', rest: true, optional: true, doc: 'Its name, shown in the outline and on its closing line.' }], show: { fold: true, outline: true } },
   not_dead: { doc: 'DTL Reader: the `if` / `elif` / choice below (and its chain) is never reported as dead (`deadBranch`), for a value the reader can\'t see being written.', above: ['if', 'elif', 'else', 'choice'], args: [{ name: 'reason', role: 'string', rest: true, optional: true }] },
 };
 
@@ -89,12 +94,20 @@ const asList = value => (Array.isArray(value) ? value.map(String) : typeof value
  * @returns {{name: string, nameStart: number, argsText: string, argsStart: number, indent: number} | null}
  */
 function parseTagLine(text) {
+  // Godot's spelling of a region: #region Name / #endregion.
+  const godot = /^(\s*)#(region|endregion)(?![A-Za-z0-9_])(.*)$/.exec(text);
+  if (godot) {
+    const nameStart = godot[1].length + 1;
+    const rest = godot[3];
+    const argsStart = nameStart + godot[2].length + (rest.length - rest.trimStart().length);
+    return { name: godot[2] === 'region' ? 'region' : 'end_region', nameStart, tokenLength: godot[2].length + 1, argsText: rest.trim(), argsStart, indent: godot[1].replace(/\t/g, '    ').length, godot: true };
+  }
   const match = /^(\s*)##\s*@([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(text);
   if (!match || /^\s*###/.test(text)) { return null; }
   const nameStart = text.indexOf('@', match[1].length) + 1;
   const rest = match[3];
   const argsStart = nameStart + match[2].length + (rest.length - rest.trimStart().length);
-  return { name: match[2], nameStart, argsText: rest.trim(), argsStart, indent: match[1].replace(/\t/g, '    ').length };
+  return { name: match[2], nameStart, tokenLength: match[2].length + 1, argsText: rest.trim(), argsStart, indent: match[1].replace(/\t/g, '    ').length };
 }
 
 /**
@@ -233,6 +246,17 @@ function scanTimeline(lines) {
   const problems = [];
   const open = []; // the open blocks, innermost last
   const problem = (line, start, end, check, message) => problems.push({ line, start, end: Math.max(end, start + 1), check, message });
+  // Dialogic makes every # line an event: one right before an elif / else (at its
+  // indentation) cuts it off from its if, so that elif / else stands alone.
+  const checkChainBreak = (line, tag) => {
+    let next = line + 1;
+    while (next < lines.length && (lines[next].trim() === '' || lines[next].trim().startsWith('#'))) { next++; }
+    if (next >= lines.length || !/^\s*(?:elif\s|else\b)/.test(lines[next]) || indentOf(lines[next]) !== tag.indent) { return; }
+    problem(line, tag.nameStart - 1, tag.nameStart - 1 + (tag.tokenLength || tag.name.length + 1), 'commentTagPlacement',
+      (/^\s*else\b/.test(lines[next])
+        ? `Dialogic reads this line as a comment event, which cuts the else below (line ${next + 1}) off from its if: the else's block then runs even after the if's block ran (Modules/Core/event_end_branch.gd find_next_index). Move this line inside the block above, or before the if.`
+        : `Dialogic reads this line as a comment event, which cuts the elif below (line ${next + 1}) off from its if: the elif is then checked even after the if's block ran (Modules/Core/event_end_branch.gd find_next_index). Move this line inside the block above, or before the if.`));
+  };
 
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line];
@@ -249,9 +273,11 @@ function scanTimeline(lines) {
     if (ends.has(tag.name) && (!definitions.has(tag.name) || open.some(block => block.name === ends.get(tag.name)))) {
       const opener = ends.get(tag.name);
       const index = open.map(block => block.name).lastIndexOf(opener);
-      tags.push({ line, name: tag.name, nameStart: tag.nameStart, args: [], definition: null, isEnd: true });
+      const openerCheck = (definitions.get(opener) || {}).check || 'commentTagBlock';
+      tags.push({ line, name: tag.name, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args: [], definition: null, isEnd: true });
+      checkChainBreak(line, tag);
       if (index === -1) {
-        problem(line, tag.nameStart - 1, nameEnd, 'commentTagBlock', `@${tag.name} closes nothing: no @${opener} is open here.`);
+        problem(line, tag.nameStart - 1, nameEnd, openerCheck, `${tag.godot ? '#endregion' : `@${tag.name}`} closes nothing: no ${tag.godot ? 'region' : `@${opener}`} is open here.`);
         continue;
       }
       // Blocks opened inside it and never closed end here too.
@@ -259,6 +285,11 @@ function scanTimeline(lines) {
       const block = open.pop();
       block.endLine = line;
       block.closeLine = line;
+      // A name on the closing line (like Godot's #endregion Name): it must be the open block's.
+      const openName = block.args.map(arg => arg.text).join(' ').trim();
+      if (tag.argsText && openName && tag.argsText !== openName) {
+        problem(line, tag.argsStart, tag.argsStart + tag.argsText.length, openerCheck, `This closes "${openName}" (line ${block.line + 1}), not "${tag.argsText}": blocks close innermost first.`);
+      }
       continue;
     }
 
@@ -271,8 +302,9 @@ function scanTimeline(lines) {
     }
     const { args, problems: argProblems } = parseArguments({ ...definition, name: tag.name }, tag.argsText, tag.argsStart);
     for (const found of argProblems) { problem(line, found.start, found.end, 'commentTagArgument', `@${tag.name}: ${found.message}.`); }
-    const entry = { line, name: tag.name, nameStart: tag.nameStart, args, definition, isEnd: false };
+    const entry = { line, name: tag.name, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args, definition, isEnd: false };
     tags.push(entry);
+    checkChainBreak(line, tag);
 
     // ---- where it may be
     const above = asList(definition.above);
@@ -301,7 +333,7 @@ function scanTimeline(lines) {
           for (const inner of open.splice(index)) { if (inner.name === tag.name && inner.indent >= tag.indent) { inner.endLine = line - 1; } else { closeUnclosed(inner, line - 1, lines, problem); } }
         }
       }
-      const block = { name: tag.name, definition, line, indent: tag.indent, nameStart: tag.nameStart, args, endLine: -1, closeLine: -1, target };
+      const block = { name: tag.name, definition, line, indent: tag.indent, nameStart: tag.nameStart, args, endLine: -1, closeLine: -1, target, godot: !!tag.godot };
       blocks.push(block);
       open.push(block);
     }
@@ -329,8 +361,8 @@ function closeUnclosed(block, lastLine, lines, problem) {
   } else {
     block.endLine = lastLine;
     block.unclosedError = true;
-    problem(block.line, block.nameStart - 1, block.nameStart + block.name.length, 'commentTagBlock',
-      unclosed === 'attached' ? `@${block.name} is attached to nothing (no line just below it) and no @${block.definition.block} closes it.` : `@${block.name} is never closed: add @${block.definition.block} after its last line.`);
+    problem(block.line, block.nameStart - 1, block.nameStart + block.name.length, block.definition.check || 'commentTagBlock',
+      block.godot ? '#region is never closed: add #endregion (or ## @end_region) after its last line.' : unclosed === 'attached' ? `@${block.name} is attached to nothing (no line just below it) and no @${block.definition.block} closes it.` : `@${block.name} is never closed: add @${block.definition.block} after its last line.`);
   }
 }
 
@@ -586,7 +618,7 @@ function commentTagRoleRanges(lines) {
   const scan = scanTimeline(lines);
   for (const tag of scan.tags) {
     if (!tag.definition && !tag.isEnd) { continue; }
-    out.push({ line: tag.line, start: tag.nameStart - 1, length: tag.name.length + 1, role: 'tag' });
+    out.push({ line: tag.line, start: tag.nameStart - 1, length: tag.tokenLength || tag.name.length + 1, role: 'tag' });
     for (const arg of tag.args) { if (arg.text) { out.push({ line: tag.line, start: arg.start, length: arg.text.length, role: arg.role }); } }
   }
   for (const found of scan.translations) {
@@ -1050,10 +1082,31 @@ function provideCommentTagCompletions(document, position) {
     }
     const innermost = open[open.length - 1];
     if (innermost) {
-      const item = new vscode.CompletionItem(innermost.definition.block, vscode.CompletionItemKind.Keyword);
+      const name = innermost.args.map(arg => arg.text).join(' ').trim();
+      const item = new vscode.CompletionItem(name ? `${innermost.definition.block} ${name}` : innermost.definition.block, vscode.CompletionItemKind.Keyword);
       item.detail = `closes the @${innermost.name} of line ${innermost.line + 1}`;
       item.sortText = '0_end';
       items.push(item);
+    }
+    return items;
+  }
+  // Godot's spelling: #region / #endregion (with the open region's name).
+  const godotMatch = /^\s*#([a-z]*)$/.exec(before);
+  if (godotMatch && ('region'.startsWith(godotMatch[1]) || 'endregion'.startsWith(godotMatch[1])) && tagDefinitions().has('region')) {
+    const lines = syntax.documentLines(document).slice(0, position.line);
+    const open = scanTimeline(lines).blocks.filter(block => block.name === 'region' && block.closeLine === -1 && block.endLine >= position.line - 1);
+    const items = [];
+    const region = new vscode.CompletionItem('region', vscode.CompletionItemKind.Keyword);
+    region.insertText = 'region ';
+    region.detail = 'a region (like Godot\'s): folds, shows in the outline';
+    items.push(region);
+    const innermost = open[open.length - 1];
+    if (innermost) {
+      const name = innermost.args.map(arg => arg.text).join(' ').trim();
+      const end = new vscode.CompletionItem(name ? `endregion ${name}` : 'endregion', vscode.CompletionItemKind.Keyword);
+      end.detail = `closes the region of line ${innermost.line + 1}`;
+      end.sortText = '0_end';
+      items.push(end);
     }
     return items;
   }

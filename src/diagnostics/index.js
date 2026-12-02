@@ -67,6 +67,7 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   textReadAsEvent: 'error',
   commentTagUnknown: 'warning',
   commentTagBlock: 'error',
+  regionBlock: 'warning',
   commentTagPlacement: 'warning',
   commentTagArgument: 'error',
   translationTag: 'error',

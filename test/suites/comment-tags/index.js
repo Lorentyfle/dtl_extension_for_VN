@@ -68,7 +68,7 @@ exports.run = suite(async () => {
 
   const document = await vscode.workspace.openTextDocument(uri);
   const names = ((await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, new vscode.Position(30, 4), '@')) || { items: [] }).items.map(labelOf);
-  check('## @ suggests the tags and the open machine\'s end tag (and @output: the machine of line 28 is open)', names.includes('region') && names.includes('hide') && names.includes('end_machine') && names.includes('output'), names);
+  check('## @ suggests the tags and the open machine\'s end tag with its name (and @output: the machine of line 28 is open)', names.includes('region') && names.includes('hide') && names.includes('end_machine Never closed') && names.includes('output'), names);
   void document;
 
   // Quick fix: tag the untagged label, and its keys go into the sheet.

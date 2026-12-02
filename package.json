@@ -1550,6 +1550,19 @@
             "default": [],
             "markdownDescription": "The timelines counted in the word count's **Whole game** (`res://` paths). Empty: every `.dtl` of the project. Click the word count, then **Timelines counted in the whole game...** to pick them.",
             "order": 94
+          },
+          "dtlReader.diagnostics.regionBlock": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "default": "warning",
+            "description": "A region (## @region / #region) left open, a closing line naming another region, or a closing line with no region open.",
+            "order": 69
           }
         }
       },

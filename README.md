@@ -337,6 +337,19 @@ To keep the language another extension gives `.tres` files instead, turn off `dt
 ## Writing aids
 
 - **Word count**, beside Ln/Col: the words the player reads in the timeline and the lines shown in the game, like a word processor's count. Only what is shown counts: dialogue, narration and choice texts, without speaker names, commands, comments, BBCode, text effects or `#id`; a `{variable}` is one word; each letter of Chinese, Japanese or Korean is one word. Select some lines for "x of y words". In translation mode, it counts the chosen language's text (and says how many lines aren't translated yet). Hover it for the details: lines and words per kind, text boxes (`[n]` starts a new one), characters, reading time (in hours and minutes), words per speaker. Click it to compare the languages of your translations (pick one for its details), to switch to the **whole game** (the timelines you choose, `dtlReader.wordCountTimelines`), and to choose characters whose lines count as narration (`dtlReader.narratorCharacters`).
+- **Regions**, like Godot's `#region`: wrap any part of a timeline to fold it and find it in the outline. Both spellings work, and Dialogic skips both like any comment:
+
+  ```
+  ## @region Market day            #region Market day
+  ...                              ...
+  ## @end_region                   #endregion
+  ```
+
+  - A region folds, shows in the outline (regions inside regions are nested), and gets the bracket in the gutter.
+  - `## @` (or `#`) suggests `region`, and inside a region `end_region Market day`, with the name already filled in.
+  - The name on the closing line is optional; when it's there, it must be the open region's. A region left open, or a closing line with no region open, gets a warning (`dtlReader.diagnostics.regionBlock`).
+  - Watch out: Dialogic turns every `#` line into a comment event. A region line between an `if` block and its `elif` / `else` cuts them apart, and the `else` would then run even after the `if` ran. DTL Reader points it out.
+  - An addon can declare its own `region` (in its `dtl_syntax.json`), which then replaces the built-in one.
 - **Comment markers**: `# TODO`, `FIXME`, `NOTE`... are coloured like in Godot's script editor (critical in red, warning in yellow, notice in green), with a mark in the scrollbar to find what's left to change.
 
 ## Navigation and outline
@@ -401,7 +414,8 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
 | A `## @tag` no addon declares (only when some addon declares comment tags) | warning |
 | A block tag never closed (when it must be), or an end tag closing nothing | error |
-| A comment tag above the wrong kind of line, or outside its block | warning |
+| A comment tag above the wrong kind of line, or outside its block; a `#` line that cuts an `elif` / `else` off from its `if` | warning |
+| A region left open, a closing line naming another region, or one with no region open | warning |
 | A comment tag's arguments: missing, too many, not a number, an unknown variable | error |
 | A translation tag used twice in the project, or with a bad sub-tag id | error |
 | A translation tag not just above the line its kind names | warning |
