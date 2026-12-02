@@ -30,8 +30,18 @@ exports.run = suite(async () => {
     narrated.byKind.dialogue.lines === 0 && narrated.byKind.narration.words === total.byKind.narration.words + total.byKind.dialogue.words && narrated.bySpeaker.get('TestCharacter') === 19,
     { byKind: narrated.byKind, speaker: narrated.bySpeaker.get('TestCharacter') });
   await vscode.workspace.getConfiguration('dtlReader').update('narratorCharacters', undefined, vscode.ConfigurationTarget.Workspace);
+  // ---- whole game
+  const allDtl = wordCount.gameTimelinePaths();
+  check('whole game: every .dtl of the project by default', allDtl.some(p => p.endsWith('/writing.dtl')) && allDtl.some(p => p.endsWith('/test_timeline.dtl')), allDtl);
+  await vscode.workspace.getConfiguration('dtlReader').update('wordCountTimelines', ['res://timelines/writing.dtl'], vscode.ConfigurationTarget.Workspace);
+  const onlyOne = await wordCount.readGameTimelines();
+  const gameTotal = wordCount.countFiles(onlyOne, null);
+  check('whole game: only the chosen timelines, the same counts as one timeline when one is chosen', onlyOne.size === 1 && gameTotal.words === total.words && gameTotal.textLines === total.textLines, { size: onlyOne.size, words: gameTotal.words });
+  await vscode.workspace.getConfiguration('dtlReader').update('wordCountTimelines', undefined, vscode.ConfigurationTarget.Workspace);
+  const everything = wordCount.countFiles(await wordCount.readGameTimelines(), null);
+  check('whole game: all timelines add up to more than one', everything.words > total.words, everything.words);
   const commands = await vscode.commands.getCommands(true);
-  check('the menu commands exist (click on the count, narrators picker)', commands.includes('dtlReader.wordCountDetails') && commands.includes('dtlReader.pickNarrators'));
+  check('the menu commands exist (click on the count, narrators picker)', commands.includes('dtlReader.wordCountDetails') && commands.includes('dtlReader.pickNarrators') && commands.includes('dtlReader.pickWordCountTimelines'));
 
   // ---- comment markers
   const markers = src('features/comment-markers.js');

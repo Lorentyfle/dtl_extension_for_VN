@@ -39,7 +39,14 @@
     "dch",
     "bbcode",
     "translation",
-    "gamedev"
+    "localization",
+    "word count",
+    "narrative",
+    "interactive fiction",
+    "story",
+    "gamedev",
+    "linter",
+    "autocomplete"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -350,6 +357,10 @@
       {
         "command": "dtlReader.pickNarrators",
         "title": "DTL Reader: Characters counted as narration"
+      },
+      {
+        "command": "dtlReader.pickWordCountTimelines",
+        "title": "DTL Reader: Timelines counted in the whole game"
       }
     ],
     "menus": {
@@ -542,7 +553,7 @@
               "type": "string"
             },
             "default": {},
-            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"machine\": {\"color\": \"#B48EFF\"}}`), by role name, e.g. `{\"machine\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
+            "markdownDescription": "Colours of the roles addons add in their `dtl_syntax.json` (`\"roles\": {\"quest\": {\"color\": \"#E5A04B\"}}`), by role name, e.g. `{\"quest\": \"#FF8800\"}`. The built-in roles (command, kind, id, character, label...) follow your theme instead."
           },
           "dtlReader.diagnostics.unresolvedJump": {
             "type": "string",
@@ -727,7 +738,7 @@
               "Hidden"
             ],
             "default": "error",
-            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. id_audio without its id.",
+            "description": "A project line event (an addon's ## @dtl_line or dtl_syntax.json) missing a part it needs, e.g. `sfx ui` without its sound.",
             "order": 47
           },
           "dtlReader.diagnostics.emptyBlock": {
@@ -1404,7 +1415,7 @@
               "off"
             ],
             "default": "error",
-            "description": "A translation tag (an addon's \"translation_tags\", such as the story map's `## TL_KEY @hint(ID)`) used twice in the project, or with a bad sub-tag.",
+            "description": "A translation key written in a `##` line (an addon's \"translation_tags\", such as `## QUEST_FIND_SWORD @step(1)` for a quest log) used twice in the project, or with a bad sub-tag.",
             "order": 72
           },
           "dtlReader.diagnostics.translationTagSheet": {
@@ -1430,19 +1441,19 @@
               "off"
             ],
             "default": "hint",
-            "description": "A line that needs a translation tag (a label, for the story map) has none (quick fix: add one, or one to every untagged line of the file).",
+            "description": "A line that needs a translation key (the kind of line its \"above\" names) has none (quick fix: add one, or one to every untagged line of the file).",
             "order": 74
           },
           "dtlReader.commentTags": {
             "type": "object",
             "default": {},
-            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"machine\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\"}, \"hide\": {\"faded\": false, \"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar, `style` sets its style (`solid`, `dashed`, `dotted`, `double`, `trail`). By default, the addon's dtl_syntax.json `show` decides.",
+            "markdownDescription": "Override how a block tag's block looks, by tag: `{\"flashback\": {\"background\": \"#7f5af018\", \"gutter\": \"#B48EFF\", \"faded\": false}, \"chapter\": {\"bar\": false}}`. `gutter` is the colour of its side bar, `bar: false` hides the bar, `style` sets its style (`solid`, `dashed`, `dotted`, `double`, `trail`). By default, the addon's dtl_syntax.json `show` decides.",
             "order": 87
           },
           "dtlReader.blockBars": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Show a thin bar in the gutter beside each block tag's block (`## @machine` ... `## @end_machine`), one per nesting level, with a tick where a block starts and ends.",
+            "markdownDescription": "Show a bracket in the gutter beside each block tag's block (`## @flashback` ... `## @end_flashback`): one lane per nesting level, its corners on the block's first and last line.",
             "order": 88
           },
           "dtlReader.diagnostics.deadBranch": {
@@ -1468,7 +1479,7 @@
               "off"
             ],
             "default": "warning",
-            "description": "A translation tag not just above the line its kind names (a label, for the story map): its tool doesn't read it there.",
+            "description": "A translation key not just above the kind of line its \"above\" names: its tool doesn't read it there.",
             "order": 72
           },
           "dtlReader.textTags": {
@@ -1501,7 +1512,7 @@
               "Two thin parallel lines",
               "A soft band with a thin line inside"
             ],
-            "markdownDescription": "The style of the gutter bars beside block tags' blocks. Corners stay solid. A tag can force its own (`dtlReader.commentTags`: `{\"region\": {\"style\": \"dashed\"}}`, or `\"style\"` in its dtl_syntax.json `show`).",
+            "markdownDescription": "The style of the gutter bars beside block tags' blocks. Corners stay solid. A tag can force its own (`dtlReader.commentTags`: `{\"flashback\": {\"style\": \"dashed\"}}`, or `\"style\"` in its dtl_syntax.json `show`).",
             "order": 89
           },
           "dtlReader.commentMarkers": {
@@ -1530,6 +1541,15 @@
             "default": [],
             "markdownDescription": "Characters whose lines count as narration in the word count (a narrator character, an inner voice...): their `.dch` names, as in project.godot. Click the word count, then **Characters counted as narration...** to pick them from the project's characters.",
             "order": 93
+          },
+          "dtlReader.wordCountTimelines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "The timelines counted in the word count's **Whole game** (`res://` paths). Empty: every `.dtl` of the project. Click the word count, then **Timelines counted in the whole game...** to pick them.",
+            "order": 94
           }
         }
       },

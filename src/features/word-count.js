@@ -260,13 +260,29 @@ async function showWordCountDetails() {
   const languages = [original, ...(state.cachedTranslationLocales || []).filter(locale => locale !== original)];
   let chosen = translations.getTranslationLanguage() || original;
   const { lines, selection } = countedLines(editor);
-  const countFor = locale => countLines(lines, locale === original ? null : locale);
+  // The scope: this timeline (or its selection), or the whole game (the chosen timelines).
+  let scope = 'timeline';
+  let game = null; // {files: Map<resPath, string[]>}, read when first shown
+  const cache = new Map();
+  const countFor = locale => {
+    const key = `${scope}|${locale}`;
+    if (!cache.has(key)) {
+      const language = locale === original ? null : locale;
+      cache.set(key, scope === 'game' ? countFiles(game.files, language) : countLines(lines, language));
+    }
+    return cache.get(key);
+  };
   const quickPick = vscode.window.createQuickPick();
   quickPick.matchOnDescription = true;
   const NARRATORS = '$(person) Characters counted as narration...';
+  const TIMELINES = '$(checklist) Timelines counted in the whole game...';
   const build = () => {
     const counts = countFor(chosen);
-    const items = [{ label: 'Languages', kind: vscode.QuickPickItemKind.Separator }];
+    const gameSize = gameTimelinePaths().length;
+    const items = [{ label: 'Count', kind: vscode.QuickPickItemKind.Separator }];
+    items.push({ label: `${scope === 'timeline' ? '$(circle-filled)' : '$(circle-outline)'} This timeline${selection ? ' (selection)' : ''}`, scope: 'timeline' });
+    items.push({ label: `${scope === 'game' ? '$(circle-filled)' : '$(circle-outline)'} Whole game`, description: `${gameSize} timeline${gameSize === 1 ? '' : 's'}`, scope: 'game' });
+    items.push({ label: 'Languages', kind: vscode.QuickPickItemKind.Separator });
     for (const locale of languages) {
       const c = locale === chosen ? counts : countFor(locale);
       const notExact = locale !== original && c.untranslated > 0;
@@ -279,7 +295,7 @@ async function showWordCountDetails() {
         locale,
       });
     }
-    items.push({ label: `${chosen}${selection ? ' - selection' : ''}`, kind: vscode.QuickPickItemKind.Separator });
+    items.push({ label: `${chosen} - ${scope === 'game' ? `whole game (${game.files.size} timelines)` : selection ? 'selection' : 'this timeline'}`, kind: vscode.QuickPickItemKind.Separator });
     const row = (label, value) => items.push({ label, description: value, info: true });
     row('$(comment-discussion) Dialogue', `${format(counts.byKind.dialogue.lines)} lines · ${format(counts.byKind.dialogue.words)} words`);
     row('$(book) Narration', `${format(counts.byKind.narration.lines)} lines · ${format(counts.byKind.narration.words)} words`);
@@ -292,8 +308,11 @@ async function showWordCountDetails() {
     for (const [name, words] of speakers.slice(0, 8)) { row(`$(account) ${name}`, `${format(words)} words${narratorCharacters().has(name) ? ' (counted as narration)' : ''}`); }
     items.push({ label: 'Settings', kind: vscode.QuickPickItemKind.Separator });
     items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
+    const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
+    items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
     quickPick.items = items;
-    quickPick.title = `What the player reads: ${format(counts.words)} words in ${chosen}${selection ? ' (selection)' : ''}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
+    const where = scope === 'game' ? 'the whole game' : selection ? 'the selection' : 'this timeline';
+    quickPick.title = `What the player reads in ${where}: ${format(counts.words)} words in ${chosen}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
     quickPick.placeholder = 'Pick a language to see its details';
   };
   build();
@@ -301,15 +320,99 @@ async function showWordCountDetails() {
     const picked = quickPick.selectedItems[0];
     if (!picked) { return; }
     if (picked.locale) { chosen = picked.locale; build(); return; }
+    if (picked.scope) {
+      if (picked.scope === 'game' && !game) {
+        quickPick.busy = true;
+        game = { files: await readGameTimelines() };
+        quickPick.busy = false;
+      }
+      scope = picked.scope;
+      build();
+      return;
+    }
     if (picked.label === NARRATORS) {
       quickPick.hide();
       await pickNarrators();
+      return;
+    }
+    if (picked.label === TIMELINES) {
+      quickPick.hide();
+      await pickGameTimelines();
       return;
     }
     build(); // a details row: nothing to do
   });
   quickPick.onDidHide(() => quickPick.dispose());
   quickPick.show();
+}
+
+/** Every timeline of the project (res:// paths), sorted. */
+function allTimelinePaths() {
+  const state = require('../state');
+  return [...new Set((state.cachedResourcePaths || []).filter(resPath => /\.dtl$/i.test(resPath)))].sort((a, b) => a.localeCompare(b));
+}
+
+/** The timelines counted in the whole game: dtlReader.wordCountTimelines, or every timeline when it is empty. */
+function gameTimelinePaths() {
+  const all = allTimelinePaths();
+  const chosen = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
+  if (!Array.isArray(chosen) || chosen.length === 0) { return all; }
+  const wanted = new Set(chosen.map(path => String(path).toLowerCase()));
+  return all.filter(resPath => wanted.has(resPath.toLowerCase()));
+}
+
+/**
+ * The whole game's timelines, read: an open one as it is in its editor
+ * (unsaved changes count), the others from disk.
+ *
+ * @returns {Promise<Map<string, string[]>>} res path -> lines
+ */
+async function readGameTimelines() {
+  const project = require('../project');
+  const open = new Map();
+  for (const document of vscode.workspace.textDocuments) {
+    const resPath = document.languageId === 'dtl' ? project.toResPath(document.uri) : null;
+    if (resPath) { open.set(resPath.toLowerCase(), syntax.documentLines(document)); }
+  }
+  const files = new Map();
+  for (const resPath of gameTimelinePaths()) {
+    if (open.has(resPath.toLowerCase())) { files.set(resPath, open.get(resPath.toLowerCase())); continue; }
+    try { files.set(resPath, Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8').split(/\r?\n/)); } catch (error) { /* unreadable: left out */ }
+  }
+  return files;
+}
+
+/**
+ * The counts of several timelines, added up (each counted on its own, so a
+ * line continued with "\" never runs into the next file).
+ *
+ * @param {Map<string, string[]>} files
+ * @param {string | null} language
+ */
+function countFiles(files, language) {
+  const total = countLines([], language);
+  for (const lines of files.values()) {
+    const part = countLines(lines, language);
+    for (const key of ['words', 'characters', 'textLines', 'boxes', 'choices', 'untranslated']) { total[key] += part[key]; }
+    for (const kind of Object.keys(total.byKind)) { total.byKind[kind].lines += part.byKind[kind].lines; total.byKind[kind].words += part.byKind[kind].words; }
+    for (const [speaker, words] of part.bySpeaker) { total.bySpeaker.set(speaker, (total.bySpeaker.get(speaker) || 0) + words); }
+  }
+  return total;
+}
+
+/** Choose the timelines counted in the whole game (dtlReader.wordCountTimelines). */
+async function pickGameTimelines() {
+  const all = allTimelinePaths();
+  if (all.length === 0) { vscode.window.showInformationMessage('DTL Reader: no .dtl file in this project.'); return; }
+  const counted = new Set(gameTimelinePaths());
+  const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: counted.has(resPath) })), {
+    canPickMany: true, matchOnDescription: true, title: 'Timelines counted in the whole game', placeHolder: 'Leave out tests, demos, mods...',
+  });
+  if (!picked) { return; }
+  const config = vscode.workspace.getConfiguration('dtlReader');
+  // All of them: saved as [] (a new timeline is then counted too).
+  const value = picked.length === all.length ? [] : picked.map(item => item.resPath);
+  await config.update('wordCountTimelines', value, vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
 }
 
 /** Choose the characters counted as narration (dtlReader.narratorCharacters), from the project's. */
@@ -331,6 +434,10 @@ Object.assign(module.exports, {
   readingTime,
   showWordCountDetails,
   pickNarrators,
+  pickGameTimelines,
+  gameTimelinePaths,
+  readGameTimelines,
+  countFiles,
   readableText,
   countWords,
   shownText,

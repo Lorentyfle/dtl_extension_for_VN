@@ -277,7 +277,8 @@ function activate(context) {
   wordCount.createWordCountItem(context);
   context.subscriptions.push(
     vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
-    vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators)
+    vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators),
+    vscode.commands.registerCommand('dtlReader.pickWordCountTimelines', wordCount.pickGameTimelines)
   );
   context.subscriptions.push(
     vscode.window.onDidChangeVisibleTextEditors(refreshMarkers),
