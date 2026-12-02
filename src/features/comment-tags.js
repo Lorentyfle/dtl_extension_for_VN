@@ -830,8 +830,8 @@ function barsIcon(bars) {
   const radius = 2.5; // lane 3 (x 12.5) still turns before the stub
   const stub = 15.5; // the corner reaches the code side of the gutter
   const middle = BAR_ICON_HEIGHT / 2;
-  const top = middle - 4;    // a block's first line: the corner, then down
-  const bottom = middle + 4; // its last line: down, then the corner
+  const top = middle - 3;    // a block's first line: the corner, then down
+  const bottom = middle + 3; // its last line: down, then the corner
   const full = BAR_ICON_HEIGHT + 1;
   const stroke = (d, color, width = 1.8, extra = '') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${extra}/>`;
   // The vertical part of a bar, from y1 to y2, in its style. Dashes and dots are
@@ -846,7 +846,7 @@ function barsIcon(bars) {
         return b > a ? stroke(`M${x} ${a} V${b}`, color) : '';
       }
       case 'dotted':
-        return [middle - 5, middle + 5].filter(y => y >= y1 && y <= y2).map(y => `<circle cx="${x}" cy="${y}" r="1.15" fill="${color}"/>`).join('');
+        return [middle - 4, middle + 4].filter(y => y >= y1 && y <= y2).map(y => `<circle cx="${x}" cy="${y}" r="1.15" fill="${color}"/>`).join('');
       case 'double':
         return stroke(`M${x - 0.9} ${y1} V${y2}`, color, 0.8) + stroke(`M${x + 0.9} ${y1} V${y2}`, color, 0.8);
       case 'trail':

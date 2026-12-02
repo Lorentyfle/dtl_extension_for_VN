@@ -17,6 +17,10 @@ const LINES = [
   '## @end_region',                                                 // 9
   '## @end_machine',                                                // 10
   '# a TODOS word is not a marker, nor todo',                       // 11 no marker (whole words, case)
+  'TestCharacter: first part \\',                                   // 12 continued on the next line (Dialogic): 6 words
+  'jump over the fence',                                            // 13
+  'TestCharacter: a [img]res://icon.png[/img] b',                   // 14 2 words (the path isn't read)
+  '[text_input text="What is your name?" var="variable.test"]',     // 15 a question: 4 words
 ];
 exports.LINES = LINES;
 

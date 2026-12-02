@@ -25,6 +25,7 @@ function readableText(text) {
   // {variables}, innermost first (Dialogic replaces them): one word each.
   for (let guard = 0; guard < 5 && /\{[^{}]*\}/.test(out); guard++) { out = out.replace(/\{[^{}]*\}/g, ' X '); }
   return out
+    .replace(/\[img\b[^\]]*\][^[]*\[\/img\]/gi, ' ') // an image: its path isn't read
     .replace(/\[\/?[A-Za-z_][A-Za-z0-9_]*\+?(?:[=\s][^\]]*)?\]/g, ' ') // BBCode, text effects ([pause=1], [n])
     .replace(/\\(.)/g, '$1');
 }
@@ -49,7 +50,7 @@ function countWords(text) {
  *
  * @param {string} line
  * @param {string | null} language - the translation language, or null
- * @returns {{kind: 'dialogue' | 'narration' | 'choice', speaker: string, text: string, boxes: number, untranslated: boolean} | null}
+ * @returns {{kind: 'dialogue' | 'narration' | 'choice' | 'prompt', speaker: string, text: string, boxes: number, untranslated: boolean} | null}
  */
 function shownText(line, language) {
   const trimmed = line.trim();
@@ -58,7 +59,11 @@ function shownText(line, language) {
   let kind;
   let speaker = '';
   let text;
-  if (/^-\s/.test(body)) {
+  const prompt = /^\[text_input\b[^\]]*?\btext="([^"]*)"/.exec(body);
+  if (prompt) {
+    kind = 'prompt'; // a text input's question: the player reads it
+    text = prompt[1];
+  } else if (/^-\s/.test(body)) {
     kind = 'choice';
     text = body.slice(1).split('|')[0].replace(/\[if\b[^\]]*\]/, '').trim();
   } else {
@@ -74,10 +79,10 @@ function shownText(line, language) {
     const translations = require('../translation/translations');
     const entry = translations.parseTranslatableLine(line);
     const translated = entry ? translations.getTranslation(entry.key, language) : '';
-    if (translated) { text = kind === 'choice' ? translated : translated.replace(new RegExp(`^\\s*${syntax.CHARACTER_NAME_SOURCE}\\s*:\\s*`, 'u'), ''); } else { untranslated = true; }
+    if (translated) { text = translated; } else { untranslated = true; } // the CSV holds only the text (no speaker)
   }
   // [n] / [n+]: the text goes on in a new text box.
-  const boxes = kind === 'choice' ? 0 : 1 + (text.match(/\[n\+?\]/g) || []).length;
+  const boxes = kind === 'choice' || kind === 'prompt' ? 0 : 1 + (text.match(/\[n\+?\]/g) || []).length;
   return { kind, speaker, text: readableText(text), boxes, untranslated };
 }
 
@@ -89,8 +94,8 @@ function shownText(line, language) {
  */
 function countLines(lines, language) {
   const total = { words: 0, characters: 0, textLines: 0, boxes: 0, choices: 0, untranslated: 0,
-    byKind: { dialogue: { lines: 0, words: 0 }, narration: { lines: 0, words: 0 }, choice: { lines: 0, words: 0 } }, bySpeaker: new Map() };
-  for (const line of lines) {
+    byKind: { dialogue: { lines: 0, words: 0 }, narration: { lines: 0, words: 0 }, choice: { lines: 0, words: 0 }, prompt: { lines: 0, words: 0 } }, bySpeaker: new Map() };
+  for (const line of joinContinuedLines(lines)) {
     const shown = shownText(line, language);
     if (!shown) { continue; }
     const { words, characters } = countWords(shown.text);
@@ -98,11 +103,33 @@ function countLines(lines, language) {
     total.characters += characters;
     total.byKind[shown.kind].lines++;
     total.byKind[shown.kind].words += words;
-    if (shown.kind === 'choice') { total.choices++; } else { total.textLines++; total.boxes += shown.boxes; }
+    if (shown.kind === 'choice') { total.choices++; } else if (shown.kind !== 'prompt') { total.textLines++; total.boxes += shown.boxes; }
     if (shown.untranslated) { total.untranslated++; }
     if (shown.speaker) { total.bySpeaker.set(shown.speaker, (total.bySpeaker.get(shown.speaker) || 0) + words); }
   }
   return total;
+}
+
+/**
+ * The lines as Dialogic reads its text events: a text line ending with "\"
+ * goes on on the next line (Modules/Text/event_text.gd is_string_full_event).
+ *
+ * @param {string[]} lines
+ * @returns {string[]}
+ */
+function joinContinuedLines(lines) {
+  const out = [];
+  for (let index = 0; index < lines.length; index++) {
+    let line = lines[index];
+    const trimmed = line.trim();
+    const isText = trimmed !== '' && !trimmed.startsWith('#') && !/^-\s/.test(trimmed) && syntax.isPlayerFacingTextLine(trimmed) && !require('../timeline/dialogic-lines').claimOf(trimmed);
+    while (isText && /\\\s*$/.test(line) && index + 1 < lines.length) {
+      index++;
+      line = line.replace(/\\\s*$/, ' ') + lines[index].trim();
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 /** @type {vscode.StatusBarItem | null} */
@@ -157,7 +184,8 @@ function updateWordCount() {
   tooltip.appendMarkdown(`| Dialogue | ${both(s.byKind.dialogue.lines, total.byKind.dialogue.lines)} | ${both(s.byKind.dialogue.words, total.byKind.dialogue.words)} |\n`);
   tooltip.appendMarkdown(`| Narration | ${both(s.byKind.narration.lines, total.byKind.narration.lines)} | ${both(s.byKind.narration.words, total.byKind.narration.words)} |\n`);
   tooltip.appendMarkdown(`| Choices | ${both(s.byKind.choice.lines, total.byKind.choice.lines)} | ${both(s.byKind.choice.words, total.byKind.choice.words)} |\n`);
-  tooltip.appendMarkdown(`| **All** | ${both(s.textLines + s.choices, total.textLines + total.choices)} | **${both(s.words, total.words)}** |\n\n`);
+  if (total.byKind.prompt.lines > 0) { tooltip.appendMarkdown(`| Text input questions | ${both(s.byKind.prompt.lines, total.byKind.prompt.lines)} | ${both(s.byKind.prompt.words, total.byKind.prompt.words)} |\n`); }
+  tooltip.appendMarkdown(`| **All** | ${both(s.textLines + s.choices + s.byKind.prompt.lines, total.textLines + total.choices + total.byKind.prompt.lines)} | **${both(s.words, total.words)}** |\n\n`);
   tooltip.appendMarkdown(`Text boxes shown in the game: **${both(s.boxes, total.boxes)}** (a line, plus one per \`[n]\`) · characters (no spaces): ${both(s.characters, total.characters)}\n\n`);
   tooltip.appendMarkdown(`Reading time: about ${Math.max(1, Math.round(total.words / WORDS_PER_MINUTE))} min at ${WORDS_PER_MINUTE} words a minute.\n\n`);
   const speakers = [...total.bySpeaker].sort((a, b) => b[1] - a[1]).slice(0, 6);

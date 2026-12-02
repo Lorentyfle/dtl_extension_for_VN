@@ -14,13 +14,13 @@ exports.run = suite(async () => {
   // ---- word count
   const wordCount = src('features/word-count.js');
   const total = wordCount.countLines(lines, null);
-  check('words: dialogue 6 + 5 (CJK), narration 8 ({variable} = 1), choice 4 = 23', total.words === 23, { words: total.words, byKind: total.byKind });
-  check('lines shown: 3 text lines, 4 text boxes ([n] adds one), 1 choice; commands and comments not counted',
-    total.textLines === 3 && total.boxes === 4 && total.choices === 1, { textLines: total.textLines, boxes: total.boxes, choices: total.choices });
-  check('words by speaker: TestCharacter 11', total.bySpeaker.get('TestCharacter') === 11, [...total.bySpeaker]);
+  check('words: dialogue 6 + 5 (CJK) + 6 (a line continued with \\) + 2 ([img] path left out), narration 8, choice 4, question 4 = 35', total.words === 35, { words: total.words, byKind: total.byKind });
+  check('lines shown: 5 text lines, 6 text boxes ([n] adds one), 1 choice, 1 question; commands and comments not counted',
+    total.textLines === 5 && total.boxes === 6 && total.choices === 1 && total.byKind.prompt.lines === 1, { textLines: total.textLines, boxes: total.boxes, choices: total.choices, prompt: total.byKind.prompt });
+  check('words by speaker: TestCharacter 19', total.bySpeaker.get('TestCharacter') === 19, [...total.bySpeaker]);
   const french = wordCount.countLines(lines, 'fr');
   // fr: "Bonjour ! Bienvenue dans la salle de test." = 7, "Demander la météo" = 3; the untranslated ones stay in the original.
-  check('translation mode (fr): the translated lines\' words, the untranslated ones counted in the original', french.words === 7 + 8 + 3 + 5 && french.untranslated === 2 && french.byKind.choice.words === 3, { words: french.words, untranslated: french.untranslated, byKind: french.byKind });
+  check('translation mode (fr): the translated lines\' words, the untranslated ones counted in the original', french.words === 7 + 8 + 3 + 5 + 6 + 2 + 4 && french.untranslated === 5 && french.byKind.choice.words === 3, { words: french.words, untranslated: french.untranslated, byKind: french.byKind });
 
   // ---- comment markers
   const markers = src('features/comment-markers.js');
