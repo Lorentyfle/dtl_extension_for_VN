@@ -58,9 +58,8 @@ async function refreshDialogicProjectData(dialogicSection) {
   let unreadable = state.projectRootUri ? state.cachedResourcePaths.some(resPath => resPath.endsWith('.gdc') && resPath.startsWith('res://addons/')) : false;
   void extensions;
   const found = { in: new Set(), out: new Set(), action: new Set(), crossfade: new Set(), all: new Set(), paths: new Set() };
-  for (const resPath of animationScripts) {
-    let text;
-    try { text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8'); } catch (error) { continue; }
+  const animationTexts = await project.readProjectTexts(animationScripts); // shared with the other steps (2.7.0)
+  for (const [resPath, text] of animationTexts) {
     const header = text.match(/func\s+_get_named_variations\s*\([^)]*\)[^:\n]*:/);
     if (!header) { continue; }
     // Only a dictionary the function returns as written (`return {...}`); one built in code can't be read.

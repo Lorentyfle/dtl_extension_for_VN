@@ -108,8 +108,11 @@ async function refreshTranslations() {
   if (state.projectRootUri) {
     try {
       const uris = await vscode.workspace.findFiles('**/dialogic_*.csv', '**/{.git,.godot,node_modules}/**');
-      for (const uri of uris) {
-        const rows = parseCsv(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8'));
+      // 2.7.0: read all at once, then handled in the found order (as before).
+      const texts = await Promise.all(uris.map(uri => Promise.resolve(vscode.workspace.fs.readFile(uri)).then(bytes => Buffer.from(bytes).toString('utf8'), () => null)));
+      for (const [index, uri] of uris.entries()) {
+        if (texts[index] === null) { continue; } // unreadable: left out
+        const rows = parseCsv(texts[index]);
         if (rows.length === 0 || rows[0][0] !== 'keys') { continue; } // not a translation CSV
         files.push(uri);
         const header = rows[0];

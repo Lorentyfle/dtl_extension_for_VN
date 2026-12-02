@@ -28,10 +28,8 @@ async function refreshTextTags() {
   projectTextTags.clear();
   if (!state.projectRootUri) { return; }
   const project = require('../project');
-  for (const resPath of state.cachedResourcePaths) {
-    if (!resPath.toLowerCase().endsWith('.gd') || resPath.toLowerCase().startsWith('res://addons/dialogic/')) { continue; }
-    let text;
-    try { text = Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8'); } catch (error) { continue; }
+  const scripts = state.cachedResourcePaths.filter(resPath => resPath.toLowerCase().endsWith('.gd') && !resPath.toLowerCase().startsWith('res://addons/dialogic/'));
+  for (const [resPath, text] of await project.readProjectTexts(scripts)) { // shared with the other steps (2.7.0)
     for (const header of text.matchAll(/func\s+(_get_text_effects|_get_text_modifiers)\s*\([^)]*\)[^:\n]*:/g)) {
       const next = text.indexOf('\nfunc ', header.index + header[0].length);
       const body = text.slice(header.index + header[0].length, next === -1 ? text.length : next);

@@ -145,18 +145,25 @@ async function refreshCustomEvents(dialogicSection) {
   for (const resPath of state.cachedResourcePaths) {
     if (!resPath.startsWith(folder) || !resPath.toLowerCase().endsWith('.gd')) { continue; }
     let parsed;
-    try { parsed = parseCustomEventScript(Buffer.from(await vscode.workspace.fs.readFile(project.resolveResourcePath(resPath))).toString('utf8'), resPath); } catch (error) { continue; }
+    try { parsed = parseCustomEventScript(await project.readProjectText(resPath), resPath); } catch (error) { continue; }
     if (!parsed || events.DTL_ENTRIES.some(entry => entry.name === parsed.entry.name)) { continue; }
     events.DTL_ENTRIES.push(parsed.entry);
     if (Object.keys(parsed.values).length > 0) { events.DTL_ATTRIBUTE_VALUE_SUGGESTIONS[parsed.entry.name] = parsed.values; }
     if (Object.keys(parsed.paths).length > 0) { events.DTL_PATH_ATTRIBUTES[parsed.entry.name] = parsed.paths; }
     customEventNames.push(parsed.entry.name);
   }
+  const { lap } = require('../timings');
+  lap('custom events');
   await require('./dialogic-project').refreshDialogicProjectData(dialogicSection); // positions, animations, styles, audio parameters of the project's own Dialogic
+  lap('Dialogic project data (positions, animations, styles)');
   await require('./addon-syntax').refreshAddonSyntax(); // line events and roles: the scripts' ## @dtl_ tags, then the addons' dtl_syntax.json
+  lap('addon syntax');
   await require('./text-tags').refreshTextTags(); // the project's own in-text tags (issue #3)
+  lap('text tags');
   await require('../diagnostics/dead-branch').refreshDeadBranchSources(); // deadBranch: every write of the project (only while the check is on)
+  lap('dead branch sources');
   await refreshIds(dialogicSection);   // after the events: ids join their suggestions (path: project.godot's ids_file)
+  lap('ids');
 }
 
 // =============================================================================
