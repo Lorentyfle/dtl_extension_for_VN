@@ -701,6 +701,12 @@ async function onScriptChanged(uri) {
     await refreshProjectGodotData();
     return;
   }
+  // A script declaring in-text tags (a text effect, a modifier, a RichTextEffect), or one that did.
+  const textTags = require('./features/text-tags');
+  if (/_get_text_effects|_get_text_modifiers|extends\s+RichTextEffect/.test(text) || [...textTags.projectTextTags.values()].some(tag => tag.source === resPath)) {
+    await textTags.refreshTextTags();
+    problems.refreshAllDiagnostics();
+  }
   if (!isOwnScript(resPath)) { return; }
   scriptStringsByFile.set(resPath, readScriptStrings(text));
   state.cachedScriptStrings = new Set([...scriptStringsByFile.values()].flatMap(strings => [...strings]));

@@ -40,7 +40,7 @@ async function refreshTextTags() {
       }
     }
     if (/^\s*extends\s+RichTextEffect\b/m.test(text)) {
-      const bbcodeName = (/\bvar\s+bbcode\s*(?::\s*\w+\s*)?:?=\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/.exec(text) || [])[1];
+      const bbcodeName = (/^[ \t]*(?:@export[^\n]*?\s)?var\s+bbcode\s*(?::\s*\w+\s*)?:?=\s*&?["']([A-Za-z_][A-Za-z0-9_]*)["']/m.exec(text) || [])[1];
       if (bbcodeName) { projectTextTags.set(bbcodeName, { closes: true, doc: `A custom RichTextEffect of this project (${resPath}): [${bbcodeName}]text[/${bbcodeName}].`, source: resPath }); }
     }
   }

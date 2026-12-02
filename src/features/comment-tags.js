@@ -766,7 +766,7 @@ function blockBarsByLine(blocks, lineCount) {
 }
 
 /** The bars' picture is this many times taller than wide (see barsIcon). */
-const BAR_ICON_HEIGHT = 48;
+const BAR_ICON_HEIGHT = 64;
 
 /**
  * The gutter icon of a line's bars: one rounded bracket per block, in its
@@ -774,7 +774,7 @@ const BAR_ICON_HEIGHT = 48;
  * the block's first and last line.
  *
  * Shown with gutterIconSize "cover": VS Code fills the line's whole gutter
- * box with it. The picture is drawn 3 times taller than wide (16 x 48), the
+ * box with it. The picture is drawn 4 times taller than wide (16 x 64), the
  * bars running its full height and the corners around its middle, so "cover"
  * always scales it by the gutter's width: every lane stays visible, the
  * overflowing height is cropped evenly, and a bar meets the next line's with
@@ -784,15 +784,15 @@ const BAR_ICON_HEIGHT = 48;
  * @returns {vscode.Uri}
  */
 function barsIcon(bars) {
-  const step = 4;
-  const radius = 3;
+  const step = 3.5;
+  const radius = 2.5; // lane 3 (x 12.5) still turns before the stub
   const stub = 15.5; // the corner reaches the code side of the gutter
   const middle = BAR_ICON_HEIGHT / 2;
   const top = middle - 4;    // a block's first line: the corner, then down
   const bottom = middle + 4; // its last line: down, then the corner
   const full = BAR_ICON_HEIGHT + 1;
   const parts = bars.map(bar => {
-    const x = 2.5 + Math.min(bar.lane || 0, MAX_BARS - 1) * step;
+    const x = 2 + Math.min(bar.lane || 0, MAX_BARS - 1) * step;
     let path;
     if (bar.at === 'start') { path = `M${stub} ${top} H${x + radius} Q${x} ${top} ${x} ${top + radius} V${full}`; }
     else if (bar.at === 'end') { path = `M${x} -1 V${bottom - radius} Q${x} ${bottom} ${x + radius} ${bottom} H${stub}`; }
