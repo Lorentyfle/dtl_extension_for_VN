@@ -267,7 +267,7 @@ function activate(context) {
       const linesMoved = event.contentChanges.some(change => /[\r\n]/.test(change.text) || change.range.start.line !== change.range.end.line);
       vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(linesMoved ? commentTags.updateBlockDecorations : commentTags.scheduleBlockDecorations);
     }),
-    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'dtlReader.blockArgumentsInBarColor', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
   );
   // 2.6.0: TODO / FIXME / NOTE... in comments (Godot's comment markers), and the word count.
   const commentMarkers = require('./features/comment-markers');

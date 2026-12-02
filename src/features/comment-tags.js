@@ -650,9 +650,17 @@ const MAX_BARS = 4;
  * @param {string} name
  * @returns {string}
  */
-function paletteColor(name, blockNames = [...tagDefinitions()].filter(([, definition]) => typeof definition.block === 'string').map(([tag]) => tag)) {
-  const index = blockNames.indexOf(name);
-  return BAR_PALETTE[(index === -1 ? blockNames.length : index) % BAR_PALETTE.length];
+function paletteColor(name) {
+  const settings = vscode.workspace.getConfiguration('dtlReader').get('commentTags', {}) || {};
+  const blockTags = [...tagDefinitions()].filter(([, definition]) => typeof definition.block === 'string');
+  // The colours tags set for themselves aren't given to the others.
+  const own = tag => String(((settings[tag[0]] || {}).gutter) || ((tag[1].show || {}).gutter) || '').toLowerCase();
+  const taken = new Set(blockTags.map(own).filter(Boolean));
+  const free = BAR_PALETTE.filter(color => !taken.has(color.toLowerCase()));
+  const palette = free.length > 0 ? free : BAR_PALETTE;
+  const withoutColor = blockTags.filter(tag => !own(tag)).map(([tag]) => tag);
+  const index = withoutColor.indexOf(name);
+  return palette[(index === -1 ? withoutColor.length : index) % palette.length];
 }
 
 /** The tag colour of the active theme, cached until the theme or the colour settings change. @type {string | null} */
@@ -769,7 +777,7 @@ function blockBarsByLine(blocks, lineCount) {
     const end = Math.max(block.line, Math.min(block.endLine, lineCount - 1));
     for (let line = block.line; line <= end; line++) {
       const at = block.line === end ? 'single' : line === block.line ? 'start' : line === end ? 'end' : 'middle';
-      out[line].push({ color: colors.get(block), at, lane: lanes.get(block), style: styles.get(block) });
+      out[line].push({ color: colors.get(block), at, lane: lanes.get(block), style: styles.get(block), blockLine: block.line });
     }
   }
   return out;
@@ -883,19 +891,30 @@ function updateBlockDecorations(editor) {
     byKey.get(key).items.push(item);
   };
   const looks = new Map();
+  const barsByLine = blockBarsByLine(blocks, lines.length);
+  // dtlReader.blockArgumentsInBarColor: a block's arguments (and its closing
+  // line's note) in its bar's colour, so a block reads as one piece.
+  const argumentsInBarColor = vscode.workspace.getConfiguration('dtlReader').get('blockArgumentsInBarColor', false) === true;
+  const barColorOf = block => { const bar = (barsByLine[block.line] || []).find(candidate => candidate.blockLine === block.line); return bar ? bar.color : ''; };
   for (const block of blocks) {
     const look = lookOf(block, looks);
     const range = new vscode.Range(block.line, 0, Math.max(block.line, block.endLine), Number.MAX_SAFE_INTEGER);
+    const barColor = argumentsInBarColor ? barColorOf(block) : '';
+    if (barColor) {
+      for (const arg of block.args) {
+        if (arg.text) { add(`arg:${barColor}`, { color: barColor }, new vscode.Range(block.line, arg.start, block.line, arg.start + arg.text.length)); }
+      }
+    }
     if (look.background) { add(`bg:${look.background}`, { backgroundColor: look.background, isWholeLine: true }, range); }
     if (look.faded && block.endLine > block.line) { add('faded', { opacity: '0.55' }, new vscode.Range(block.line + 1, 0, block.endLine, Number.MAX_SAFE_INTEGER)); }
     if (block.closeLine !== -1) {
       const name = `@${block.name}${block.args.length > 0 ? ' ' + block.args.map(arg => arg.text).join(' ') : ''}`;
       add('endLabel', { after: { color: new vscode.ThemeColor('editorCodeLens.foreground'), fontStyle: 'italic', margin: '0 0 0 2em' } },
-        { range: new vscode.Range(block.closeLine, lines[block.closeLine].length, block.closeLine, lines[block.closeLine].length), renderOptions: { after: { contentText: `◂ ${name} (line ${block.line + 1})` } } });
+        { range: new vscode.Range(block.closeLine, lines[block.closeLine].length, block.closeLine, lines[block.closeLine].length), renderOptions: { after: barColor ? { contentText: `◂ ${name} (line ${block.line + 1})`, color: barColor } : { contentText: `◂ ${name} (line ${block.line + 1})` } } });
     }
   }
   // One decoration type per distinct bar picture (a line holds one gutter icon).
-  blockBarsByLine(blocks, lines.length).forEach((bars, line) => {
+  barsByLine.forEach((bars, line) => {
     if (bars.length === 0) { return; }
     const signature = bars.map(bar => `${bar.color}${bar.at[0]}${bar.lane}${bar.style}`).join('|');
     add(`bars:${signature}`, { gutterIconPath: barsIcon(bars), gutterIconSize: 'cover' }, new vscode.Range(line, 0, line, 0));

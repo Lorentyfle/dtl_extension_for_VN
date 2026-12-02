@@ -441,6 +441,7 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.blockBars` | on | Show the gutter bars beside block tags' blocks |
 | `dtlReader.textTags` | `[]` | Your own tags used in dialogue lines that never close (`[clue]`), so they aren't reported as unclosed. The project's Dialogic text effects and an addon's `"text_tags"` are found by themselves |
 | `dtlReader.blockBarStyle` | `byDepth` | The gutter bars' style: `byDepth` (each nesting depth its own), `colorsFirst` (solid until colours repeat), or `solid`, `dashed`, `dotted`, `double`, `trail` for all |
+| `dtlReader.blockArgumentsInBarColor` | off | A block tag's arguments (and its closing line's note) in the colour of its bar |
 | `dtlReader.commentMarkers` | Godot's | The words coloured in comments (TODO, FIXME, NOTE...) in three groups, and their colours |
 | `dtlReader.wordCount` | on | The word and line count beside Ln/Col |
 | `dtlReader.translation.language` | empty | Translation mode language (e.g. `fr`) |

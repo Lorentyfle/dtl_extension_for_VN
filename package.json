@@ -1507,6 +1507,12 @@
             "default": true,
             "markdownDescription": "Show, beside Ln/Col, the words the player reads in the timeline (dialogue, narration, choices; a `{variable}` is one word; the translation language's text in translation mode) and the lines shown in the game. With a selection: \"x of y words\". The tooltip gives the details.",
             "order": 92
+          },
+          "dtlReader.blockArgumentsInBarColor": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Colour a block tag's arguments (`forest The forest` in `## @region forest The forest`) and its closing line's note (`◂ @region ... (line 1)`) in the colour of the block's gutter bar, so a block reads as one piece.",
+            "order": 90
           }
         }
       },

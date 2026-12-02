@@ -33,6 +33,9 @@ exports.run = suite(async () => {
   const bars = tags.blockBarsByLine(tags.scanTimeline(lines).blocks, lines.length);
   check('bar styles: by depth (the machine solid), a tag\'s own style wins (the region inside it: trail)',
     bars[2][0].style === 'solid' && bars[8].find(bar => bar.lane === 1).style === 'trail', bars.slice(1, 11).map(line => line.map(bar => `${bar.lane}:${bar.style}`)));
+  const regionBar = bars[8].find(bar => bar.lane === 1);
+  check('each bar knows its block (for blockArgumentsInBarColor): the region\'s bar on line 9 belongs to line 9, the machine\'s to line 2',
+    regionBar.blockLine === 8 && bars[8].find(bar => bar.lane === 0).blockLine === 1, bars[8]);
   check('byDepth order: solid, dashed, dotted, double, trail', ['solid', 'dashed', 'dotted', 'double', 'trail'].every((style, lane) => tags.barStyle('', lane) === style));
   await vscode.workspace.getConfiguration('dtlReader').update('blockBarStyle', 'colorsFirst', vscode.ConfigurationTarget.Workspace);
   const red = '#ff0000';
