@@ -27,24 +27,24 @@
 const strip = text => text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
 
 const LINE_CLAIMS = [
-  { event: 'audio', keyword: 'audio', source: 'Modules/Audio/event_audio.gd:191', test: line => line.startsWith('audio') },
+  { event: 'audio', keyword: 'audio', source: 'Modules/Audio/event_audio.gd:191', test: (line, s = strip(line)) => line.startsWith('audio') },
   // The old audio shortcodes: always one line (the Audio event keeps the default
   // shortcode, so is_string_full_event() is always true: Resources/event.gd:433).
-  { event: 'audio', keyword: null, source: 'Modules/Audio/event_audio.gd:194', test: line => strip(line).startsWith('[music ') || strip(line).startsWith('[sound ') },
-  { event: 'do', keyword: 'do', source: 'Modules/Call/event_call.gd:129', test: line => strip(line).startsWith('do') },
-  { event: 'join', keyword: 'join', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('join') },
-  { event: 'leave', keyword: 'leave', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('leave') },
-  { event: 'update', keyword: 'update', source: 'Modules/Character/event_character.gd:333', test: line => line.startsWith('update') },
-  { event: 'choice', keyword: null, source: 'Modules/Choice/event_choice.gd:122', test: line => strip(line).startsWith('-') },
-  { event: 'comment', keyword: null, source: 'Modules/Comment/event_comment.gd:50', test: line => strip(line).startsWith('#') },
-  { event: 'if', keyword: 'if', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line) === 'if' || strip(line).startsWith('if ') },
-  { event: 'elif', keyword: 'elif', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line) === 'elif' || strip(line).startsWith('elif ') },
-  { event: 'else', keyword: 'else', source: 'Modules/Condition/event_condition.gd:89', test: line => strip(line).startsWith('else') },
-  { event: 'jump', keyword: 'jump', source: 'Modules/Jump/event_jump.gd:92', test: line => strip(line).startsWith('jump') },
-  { event: 'label', keyword: 'label', source: 'Modules/Jump/event_label.gd:70', test: line => strip(line).startsWith('label') },
-  { event: 'return', keyword: 'return', source: 'Modules/Jump/event_return.gd:50', test: line => strip(line) === 'return' },
-  { event: 'setting', keyword: 'setting', source: 'Modules/Settings/event_setting.gd', test: line => line.startsWith('setting') },
-  { event: 'set', keyword: 'set', source: 'Modules/Variable/event_variable.gd:230', test: line => line.startsWith('set') },
+  { event: 'audio', keyword: null, source: 'Modules/Audio/event_audio.gd:194', test: (line, s = strip(line)) => s.startsWith('[music ') || s.startsWith('[sound ') },
+  { event: 'do', keyword: 'do', source: 'Modules/Call/event_call.gd:129', test: (line, s = strip(line)) => s.startsWith('do') },
+  { event: 'join', keyword: 'join', source: 'Modules/Character/event_character.gd:333', test: (line, s = strip(line)) => line.startsWith('join') },
+  { event: 'leave', keyword: 'leave', source: 'Modules/Character/event_character.gd:333', test: (line, s = strip(line)) => line.startsWith('leave') },
+  { event: 'update', keyword: 'update', source: 'Modules/Character/event_character.gd:333', test: (line, s = strip(line)) => line.startsWith('update') },
+  { event: 'choice', keyword: null, source: 'Modules/Choice/event_choice.gd:122', test: (line, s = strip(line)) => s.startsWith('-') },
+  { event: 'comment', keyword: null, source: 'Modules/Comment/event_comment.gd:50', test: (line, s = strip(line)) => s.startsWith('#') },
+  { event: 'if', keyword: 'if', source: 'Modules/Condition/event_condition.gd:89', test: (line, s = strip(line)) => s === 'if' || s.startsWith('if ') },
+  { event: 'elif', keyword: 'elif', source: 'Modules/Condition/event_condition.gd:89', test: (line, s = strip(line)) => s === 'elif' || s.startsWith('elif ') },
+  { event: 'else', keyword: 'else', source: 'Modules/Condition/event_condition.gd:89', test: (line, s = strip(line)) => s.startsWith('else') },
+  { event: 'jump', keyword: 'jump', source: 'Modules/Jump/event_jump.gd:92', test: (line, s = strip(line)) => s.startsWith('jump') },
+  { event: 'label', keyword: 'label', source: 'Modules/Jump/event_label.gd:70', test: (line, s = strip(line)) => s.startsWith('label') },
+  { event: 'return', keyword: 'return', source: 'Modules/Jump/event_return.gd:50', test: (line, s = strip(line)) => s === 'return' },
+  { event: 'setting', keyword: 'setting', source: 'Modules/Settings/event_setting.gd', test: (line, s = strip(line)) => line.startsWith('setting') },
+  { event: 'set', keyword: 'set', source: 'Modules/Variable/event_variable.gd:230', test: (line, s = strip(line)) => line.startsWith('set') },
 ];
 
 /**
@@ -65,7 +65,8 @@ const customLineClaims = [];
  */
 function claimOf(line) {
   if (line.startsWith('[') && !/^\[(?:music|sound) /.test(line)) { return null; }
-  return LINE_CLAIMS.find(claim => claim.test(line)) || customLineClaims.find(claim => claim.test(line)) || null;
+  const stripped = strip(line); // 2.7.0: once for every test, not once per test
+  return LINE_CLAIMS.find(claim => claim.test(line, stripped)) || customLineClaims.find(claim => claim.test(line)) || null;
 }
 
 // =============================================================================

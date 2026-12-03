@@ -149,8 +149,20 @@ async function refreshTranslations() {
  */
 function getTranslationLanguage() {
   if (!state.projectRootUri) { return null; } // translations live in the project's CSVs
-  const language = vscode.workspace.getConfiguration('dtlReader').get('translation.language', '');
-  return language ? language.trim() : null;
+  // 2.7.0: read once, not for every line (it is asked for line by line), forgotten when the setting changes.
+  if (cachedLanguage === undefined) {
+    const language = vscode.workspace.getConfiguration('dtlReader').get('translation.language', '');
+    cachedLanguage = language ? language.trim() : null;
+  }
+  return cachedLanguage;
+}
+
+/** @type {string | null | undefined} undefined: not read yet */
+let cachedLanguage;
+// Listening from the moment this module loads (before activate() adds its own listeners), so
+// the setting's other listeners already read the new language.
+if (vscode.workspace && vscode.workspace.onDidChangeConfiguration) {
+  vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dtlReader.translation.language')) { cachedLanguage = undefined; } });
 }
 
 /**
@@ -327,6 +339,7 @@ async function selectTranslationLanguage() {
   }
   const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
   await vscode.workspace.getConfiguration('dtlReader').update('translation.language', language, target);
+  cachedLanguage = undefined; // in case the change event comes later
   return language || null;
 }
 

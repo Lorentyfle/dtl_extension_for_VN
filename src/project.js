@@ -98,6 +98,31 @@ let projectRefresh = null;
 let projectRefreshPending = false;
 
 /**
+ * refreshProjectGodotData() a moment after the last call (2.7.0): for file
+ * watchers, which fire many times in a row (Godot importing, a git checkout).
+ */
+function scheduleProjectRefresh() {
+  clearTimeout(scheduledProjectRefresh);
+  scheduledProjectRefresh = setTimeout(() => { scheduledProjectRefresh = null; refreshProjectGodotData(); }, 400);
+}
+
+/** @type {NodeJS.Timeout | null} */
+let scheduledProjectRefresh = null;
+
+/** Resolves the first time the project has been read (even if that read failed). @type {() => void} */
+let firstReadDone;
+const firstRead = new Promise(resolve => { firstReadDone = resolve; });
+
+/**
+ * Waits for the first read of the project (2.7.0), without asking for
+ * another one: what needs the whole project (every timeline...) waits for
+ * the lists it makes instead of searching the disk on its own at startup.
+ *
+ * @returns {Promise<void>}
+ */
+const whenProjectRead = () => firstRead;
+
+/**
  * Re-read the Godot project (see readProjectGodotData). Refreshes never
  * overlap: one asked for while another runs (several file watchers firing
  * at once, a quick fix saving files...) runs once right after it, so the
@@ -119,6 +144,9 @@ function refreshProjectGodotData() {
       } while (projectRefreshPending);
     } finally {
       projectRefresh = null;
+      // A step that failed must not leave the timelines unchecked for good: checked with what was read.
+      if (!state.projectReadOnce) { state.projectReadOnce = true; problems.scheduleRefreshAllDiagnostics(0); }
+      firstReadDone();
     }
   })();
   return projectRefresh;
@@ -172,6 +200,7 @@ async function readProjectGodotData() {
     state.projectRootUri = null;
     state.cachedResourcePaths = [];
     await customEvents.refreshCustomEvents(''); // after the project is gone: its custom events and line events go too
+    state.projectReadOnce = true;
     problems.refreshAllDiagnostics();
     return;
   }
@@ -226,6 +255,7 @@ async function readProjectGodotData() {
   await customEvents.refreshCustomEvents(dialogicSection);
   await csvTranslations.refreshTranslations();
   lap('translations');
+  state.projectReadOnce = true;
   problems.refreshAllDiagnostics();
   lap('diagnostics');
   if (state.bbcodeCharDecorationType) { bbcodePreview.scheduleBbcodePreview(); } // glossary colors may have changed
@@ -730,16 +760,33 @@ async function readAllTimelines(current) {
   if (!state.projectRootUri && current) {
     return [{ uri: current.uri, identifier: null, lines: current.getText().split(/\r?\n/) }];
   }
+  // 2.7.0: the project's file list (already made) instead of a search, and a registered timeline
+  // that isn't open from its lines as last read (re-read when it changes on disk), not from disk again.
   let uris = [];
-  try { uris = (await vscode.workspace.findFiles('**/*.dtl', '**/{.git,.godot,node_modules}/**')).filter(uri => /\.dtl$/i.test(uri.fsPath)); } catch (error) { uris = []; }
+  // Only when the workspace is the project itself: a .dtl outside it (another folder of the workspace) is still found.
+  const folders = vscode.workspace.workspaceFolders || [];
+  const workspaceIsProject = folders.length === 1 && state.projectRootUri && normalizeFsPath(folders[0].uri.fsPath) === normalizeFsPath(state.projectRootUri.fsPath);
+  if (workspaceIsProject && state.cachedResourcePaths.length > 0) {
+    uris = state.cachedResourcePaths.filter(resPath => /\.dtl$/i.test(resPath)).map(resPath => resolveResourcePath(resPath));
+  } else {
+    try { uris = (await vscode.workspace.findFiles('**/*.dtl', '**/{.git,.godot,node_modules}/**')).filter(uri => /\.dtl$/i.test(uri.fsPath)); } catch (error) { uris = []; }
+  }
   if (current && !uris.some(uri => normalizeFsPath(uri.fsPath) === normalizeFsPath(current.uri.fsPath || ''))) { uris.push(current.uri); }
+  const openByPath = new Map();
+  for (const document of vscode.workspace.textDocuments) {
+    if (document.uri.fsPath && /\.dtl$/i.test(document.uri.fsPath)) { openByPath.set(normalizeFsPath(document.uri.fsPath), document); }
+  }
+  const identifierByPath = new Map();
+  for (const [identifier, resPath] of state.cachedTimelinePaths) { identifierByPath.set(normalizeFsPath(resolveResourcePath(resPath).fsPath), identifier); }
   const timelines = [];
   for (const uri of uris) {
     try {
-      const open = vscode.workspace.textDocuments.find(document => document.uri.fsPath && normalizeFsPath(document.uri.fsPath) === normalizeFsPath(uri.fsPath));
-      const text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-      const identifier = findTimelineIdentifier({ uri });
-      timelines.push({ uri: open ? open.uri : uri, identifier, lines: text.split(/\r?\n/) });
+      const key = normalizeFsPath(uri.fsPath);
+      const open = openByPath.get(key);
+      const identifier = identifierByPath.has(key) ? identifierByPath.get(key) : null;
+      const cached = !open && identifier !== null ? state.cachedTimelineLines.get(identifier) : undefined;
+      const lines = open ? open.getText().split(/\r?\n/) : cached || Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8').split(/\r?\n/);
+      timelines.push({ uri: open ? open.uri : uri, identifier, lines });
     } catch (error) {
       // unreadable timeline - skip it
     }
@@ -845,6 +892,8 @@ Object.assign(module.exports, {
   currentTimelineLines,
   timelineKey,
   refreshProjectGodotData,
+  scheduleProjectRefresh,
+  whenProjectRead,
   refreshResourcePaths,
   normalizeFsPath,
   findTimelineIdentifier,

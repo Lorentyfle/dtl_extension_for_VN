@@ -52,23 +52,72 @@ function findLabelLocations(target, timelines) {
   const targetPath = project.normalizeFsPath(target.uri.fsPath || '');
   for (const timeline of timelines) {
     const isTarget = project.normalizeFsPath(timeline.uri.fsPath || '') === targetPath;
-    timeline.lines.forEach((text, line) => {
-      if (isTarget && !declaration) {
-        const label = syntax.parseLabelLine(text);
+    let declarationLine = -1;
+    if (isTarget) {
+      for (let line = 0; line < timeline.lines.length; line++) {
+        const label = syntax.parseLabelLine(timeline.lines[line]);
         if (label && label.name === target.name) {
           declaration = new vscode.Location(timeline.uri, new vscode.Range(line, label.nameStart, line, label.nameStart + label.name.length));
-          return;
+          declarationLine = line;
+          break;
         }
       }
-      const jump = syntax.parseJumpLine(text);
-      if (!jump || jump.target.includes('{') || jump.label !== target.name) { return; }
+    }
+    for (const { line, jump } of jumpsOf(timeline.lines)) {
+      if (line === declarationLine || jump.label !== target.name) { continue; }
       const pointsHere = jump.timeline === null ? isTarget : (target.identifier !== null && jump.timeline === target.identifier);
       if (pointsHere) {
         jumps.push(new vscode.Location(timeline.uri, new vscode.Range(line, jump.labelStart, line, jump.labelStart + jump.label.length)));
       }
-    });
+    }
   }
   return { declaration, jumps };
+}
+
+/**
+ * How many jumps reach each label of one timeline, from every timeline in one pass.
+ *
+ * @param {vscode.Uri} uri - the timeline whose labels are counted
+ * @param {string|null} identifier - its identifier
+ * @param {{uri: vscode.Uri, lines: string[]}[]} timelines - from readAllTimelines
+ * @returns {Map<string, vscode.Location[]>} label name -> the jumps to it
+ */
+function jumpsToLabelsOf(uri, identifier, timelines) {
+  const byLabel = new Map();
+  const targetPath = project.normalizeFsPath(uri.fsPath || '');
+  for (const timeline of timelines) {
+    const isTarget = project.normalizeFsPath(timeline.uri.fsPath || '') === targetPath;
+    for (const { line, jump } of jumpsOf(timeline.lines)) {
+      const pointsHere = jump.timeline === null ? isTarget : (identifier !== null && jump.timeline === identifier);
+      if (!pointsHere) { continue; }
+      if (!byLabel.has(jump.label)) { byLabel.set(jump.label, []); }
+      byLabel.get(jump.label).push(new vscode.Location(timeline.uri, new vscode.Range(line, jump.labelStart, line, jump.labelStart + jump.label.length)));
+    }
+  }
+  return byLabel;
+}
+
+/**
+ * Every jump of a timeline's lines, parsed once: kept as long as the same
+ * lines array is (a closed timeline's lines stay the same array until the
+ * project's timelines are read again).
+ *
+ * @type {WeakMap<string[], {line: number, jump: object}[]>}
+ */
+const jumpsByLines = new WeakMap();
+
+/** @param {string[]} lines */
+function jumpsOf(lines) {
+  let jumps = jumpsByLines.get(lines);
+  if (!jumps) {
+    jumps = [];
+    lines.forEach((text, line) => {
+      const jump = /^\s*jump\b/.test(text) ? syntax.parseJumpLine(text) : null; // cheap test first: most lines are no jump
+      if (jump && jump.label && !jump.target.includes('{')) { jumps.push({ line, jump }); }
+    });
+    jumpsByLines.set(lines, jumps);
+  }
+  return jumps;
 }
 
 /**
@@ -131,10 +180,12 @@ async function provideLabelCodeLenses(document) {
     if (label) { labels.push({ line, label }); }
   }
   if (labels.length === 0) { return []; }
+  await project.whenProjectRead(); // 2.7.0: at startup, from the project's lists (not a disk search of its own)
   const timelines = await project.readAllTimelines(document);
   const identifier = project.findTimelineIdentifier(document);
+  const byLabel = jumpsToLabelsOf(document.uri, identifier, timelines); // one pass for all the labels
   return labels.map(({ line, label }) => {
-    const { jumps } = findLabelLocations({ uri: document.uri, identifier, name: label.name }, timelines);
+    const jumps = byLabel.get(label.name) || [];
     const position = new vscode.Position(line, label.nameStart);
     const title = jumps.length === 0 ? 'no jump here' : `${jumps.length} jump${jumps.length > 1 ? 's' : ''} here`;
     return new vscode.CodeLens(new vscode.Range(position, position), jumps.length === 0

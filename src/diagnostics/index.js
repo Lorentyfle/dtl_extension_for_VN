@@ -110,6 +110,8 @@ function pushDiagnostic(diagnostics, check, range, message) {
  * (or a character/script) changed, since that changes what's "unknown".
  */
 function refreshAllDiagnostics() {
+  clearTimeout(scheduledRefresh);
+  scheduledRefresh = null;
   if (!state.diagnosticCollection) { return; }
   currentRound = new Map();
   try {
@@ -117,6 +119,48 @@ function refreshAllDiagnostics() {
   } finally {
     currentRound = null;
   }
+}
+
+/** @type {NodeJS.Timeout | null} */
+let scheduledRefresh = null;
+
+/**
+ * refreshAllDiagnostics() a moment after the last call (2.7.0): typing, or VS Code
+ * opening several timelines at once, re-checks every open timeline once, not on
+ * each keystroke or file (a big timeline takes a few hundred ms to check).
+ *
+ * @param {number} [delay] - ms
+ */
+function scheduleRefreshAllDiagnostics(delay = 250) {
+  clearTimeout(scheduledRefresh);
+  scheduledRefresh = setTimeout(refreshAllDiagnostics, delay);
+}
+
+/**
+ * A document's lines, made once per round of checks (every check of a
+ * document reads them).
+ *
+ * @param {vscode.TextDocument} document
+ * @returns {string[]}
+ */
+function documentTexts(document) {
+  return oncePerRound(`texts:${document.uri.toString()}:${document.version}`, () => require('../timeline/syntax').documentLines(document));
+}
+
+/**
+ * Every event of a document, as Dialogic reads them (forEachEventStart),
+ * found once per round of checks for all the checks that need them.
+ *
+ * @param {vscode.TextDocument} document
+ * @returns {object[]} the events forEachEventStart visits, in order
+ */
+function documentEvents(document) {
+  return oncePerRound(`events:${document.uri.toString()}:${document.version}`, () => {
+    const syntax = require('../timeline/syntax');
+    const events = [];
+    require('../timeline/dialogic-lines').forEachEventStart(documentTexts(document), event => { events.push(event); }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: structure.dialogicClosesIds() });
+    return events;
+  });
 }
 
 /**
@@ -152,6 +196,17 @@ function oncePerRound(key, compute) {
  * @param {vscode.TextDocument} document
  */
 function updateDiagnostics(document) {
+  if (currentRound) { checkDocument(document); return; }
+  // Alone: a round of its own, so its checks share the document's lines and events.
+  currentRound = new Map();
+  try { checkDocument(document); } finally { currentRound = null; }
+}
+
+/** @param {vscode.TextDocument} document */
+function checkDocument(document) {
+  // 2.7.0: a timeline is checked once the project has been read (its tags, events, characters
+  // known): before that, `[title]` or a custom event would be reported as unknown for nothing.
+  if (document.languageId === 'dtl' && !state.projectReadOnce) { return; }
   if (document.languageId === 'dch') {
     state.diagnosticCollection.set(document.uri, [...dch.findDchDiagnostics(document), ...usage.findUnusedCharacterDiagnostics(document)]);
     return;
@@ -186,5 +241,8 @@ Object.assign(module.exports, {
   oncePerRound,
   pushDiagnostic,
   refreshAllDiagnostics,
+  scheduleRefreshAllDiagnostics,
+  documentTexts,
+  documentEvents,
   updateDiagnostics,
 });
