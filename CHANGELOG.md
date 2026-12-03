@@ -1,4 +1,9 @@
 # Changelog
+## [2.7.1]
+- **Folding a block keeps its closing line visible:** folding `## @machine X` (or a region) hides the lines inside it and leaves `## @end_machine` / `#endregion` showing under it, instead of hiding the closing line too. A label section inside a block folds up to that block's closing line, never past it.
+- **The name on a closing line is coloured** like the name on the opening line (`#endregion Stalls`, `## @end_machine Name`).
+- **Wrapped lines keep their block bars:** when VS Code wraps a long line, the side bars go on down its extra rows, at half opacity, instead of stopping after the first row.
+
 ## [2.7.0]
 - **Block closings, less strict:** an end tag closes its block in either spelling, `end_x` or `endx` (`## @endmachine` closes `## @machine` even when the addon declares `end_machine`). Regions close with `## @end_region`, `## @endregion`, `#endregion` or `#end_region`.
 - **A starter `dtl_syntax.json`:** **DTL Reader: Create a dtl_syntax.json** writes one with an example of each part (a comment tag, a block tag, a text tag, the dead-branch settings), in an addon's folder, a Dialogic extension's folder or a new addon folder you pick. A `## @tag` while no `dtl_syntax.json` describes any tag gets a hint (`dtlReader.diagnostics.commentTagUndeclared`) whose quick fix does the same.

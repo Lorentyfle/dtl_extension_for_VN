@@ -285,7 +285,11 @@ function scanTimeline(lines) {
       const opener = ends.get(tag.name);
       const index = open.map(block => block.name).lastIndexOf(opener);
       const openerCheck = (definitions.get(opener) || {}).check || 'commentTagBlock';
-      tags.push({ line, name: tag.name, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args: [], definition: null, isEnd: true });
+      // A closing line's name (#endregion Name, ## @end_machine Name) is coloured like the
+      // opening line's first argument (a region's name: a string).
+      const firstArg = ((definitions.get(opener) || {}).args || [])[0];
+      const closingArgs = tag.argsText ? [{ name: firstArg ? firstArg.name : 'name', role: (firstArg && firstArg.role) || 'string', text: tag.argsText, start: tag.argsStart }] : [];
+      tags.push({ line, name: tag.name, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args: closingArgs, definition: null, isEnd: true });
       checkChainBreak(line, tag);
       if (index === -1) {
         problem(line, tag.nameStart - 1, nameEnd, openerCheck, `${tag.godot ? tag.written : `@${tag.name}`} closes nothing: no ${tag.godot ? 'region' : `@${opener}`} is open here.`);
@@ -399,6 +403,7 @@ function findCommentTagDiagnostics(document) {
   }
   // A variable argument: the unknown-variable check of {variables}.
   for (const tag of scan.tags) {
+    if (tag.isEnd) { continue; } // a closing line's name only repeats the opening line's (checked there)
     for (const arg of tag.args) {
       if (arg.role !== 'variable' || !state.declaredProjectData.variables) { continue; }
       const path = arg.text.replace(/^\{|\}$/g, '');
@@ -471,14 +476,20 @@ function provideFoldingRanges(document) {
   // sections, then the indentation folds VS Code would make itself.
   const byStart = new Map();
   const add = (start, end, kind) => { if (end > start && !byStart.has(start)) { byStart.set(start, new vscode.FoldingRange(start, end, kind)); } };
-  for (const block of scanTimeline(lines).blocks) {
+  // A closed block folds up to the line before its closing tag: the closing
+  // line (#endregion, ## @endmachine...) stays visible under the folded opener.
+  const blocks = scanTimeline(lines).blocks;
+  const foldEnd = block => (block.closeLine !== -1 ? block.closeLine - 1 : block.endLine);
+  for (const block of blocks) {
     if ((block.definition.show || {}).fold === false) { continue; }
-    add(block.line, block.endLine, vscode.FoldingRangeKind.Region);
+    add(block.line, foldEnd(block), vscode.FoldingRangeKind.Region);
   }
   for (let line = 0; line < lines.length; line++) {
     if (!/^\s*label\s/.test(lines[line])) { continue; }
+    // A label section inside a block stops before that block's closing line.
+    const limit = Math.min(lines.length - 1, ...blocks.filter(block => block.line < line && line <= foldEnd(block)).map(foldEnd));
     let last = line;
-    for (let next = line + 1; next < lines.length && !/^\s*label\s/.test(lines[next]); next++) { if (lines[next].trim() !== '') { last = next; } }
+    for (let next = line + 1; next <= limit && !/^\s*label\s/.test(lines[next]); next++) { if (lines[next].trim() !== '') { last = next; } }
     add(line, last, vscode.FoldingRangeKind.Region);
   }
   for (let line = 0; line < lines.length; line++) {
@@ -736,6 +747,46 @@ function barsIcon(bars) {
 }
 
 /**
+ * The bars on the rows of a line that VS Code wraps: each bar still running
+ * through the line goes on, at half opacity (a block's last line ends at its
+ * corner, so it has none). Empty when no bar runs on.
+ *
+ * VS Code shows a whole-line gutter icon on every row of the line, the first
+ * row too. On one row it draws a single gutter picture: the decoration type
+ * created first wins (its CSS rule ends up last). updateBlockDecorations
+ * creates the line's own picture (barsIcon) first, so this one only shows on
+ * the wrapped rows, where each bar runs the row's full height.
+ *
+ * @param {{color: string, at: string, lane: number, style: string}[]} bars
+ * @returns {vscode.Uri | null}
+ */
+function wrappedBarsIcon(bars) {
+  const running = bars.filter(bar => bar.at === 'start' || bar.at === 'middle');
+  if (running.length === 0) { return null; }
+  const middle = BAR_ICON_HEIGHT / 2;
+  const step = 3.5;
+  const full = BAR_ICON_HEIGHT + 1;
+  const stroke = (d, color, width = 1.8, extra = '') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${extra}/>`;
+  const parts = running.map(bar => {
+    const x = 2 + Math.min(bar.lane || 0, MAX_BARS - 1) * step;
+    const y1 = -1;
+    switch (bar.style || 'solid') {
+      case 'dashed':
+        return stroke(`M${x} ${middle - 6} V${middle + 6}`, bar.color);
+      case 'dotted':
+        return [middle - 4, middle + 4].map(y => `<circle cx="${x}" cy="${y}" r="1.15" fill="${bar.color}"/>`).join('');
+      case 'double':
+        return stroke(`M${x - 0.9} ${y1} V${full}`, bar.color, 0.8) + stroke(`M${x + 0.9} ${y1} V${full}`, bar.color, 0.8);
+      case 'trail':
+        return stroke(`M${x} ${y1} V${full}`, bar.color, 3.2, ' stroke-opacity="0.28"') + stroke(`M${x} ${y1} V${full}`, bar.color, 1);
+      default:
+        return stroke(`M${x} ${y1} V${full}`, bar.color);
+    }
+  });
+  return vscode.Uri.parse(`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="${BAR_ICON_HEIGHT}" viewBox="0 0 16 ${BAR_ICON_HEIGHT}"><g opacity="0.5">${parts.join('')}</g></svg>`)}`);
+}
+
+/**
  * Show the blocks in an editor: nested side bars in the gutter, a light
  * background, a hidden part faded, and on a closing tag's line what it closes.
  *
@@ -778,6 +829,10 @@ function updateBlockDecorations(editor) {
     if (bars.length === 0) { return; }
     const signature = bars.map(bar => `${bar.color}${bar.at[0]}${bar.lane}${bar.style}`).join('|');
     add(`bars:${signature}`, { gutterIconPath: barsIcon(bars), gutterIconSize: 'cover' }, new vscode.Range(line, 0, line, 0));
+    // The wrapped rows (whole line: every row of it). Added after the line's own picture, so its
+    // type is created after it and loses on the first row (see wrappedBarsIcon).
+    const wrapped = wrappedBarsIcon(bars);
+    if (wrapped) { add(`wrapped:${signature}`, { gutterIconPath: wrapped, gutterIconSize: 'cover', isWholeLine: true }, new vscode.Range(line, 0, line, 0)); }
   });
   for (const [key, type] of decorationTypes) { if (!byKey.has(key)) { editor.setDecorations(type, []); } }
   for (const [key, { options, items }] of byKey) {
@@ -959,6 +1014,7 @@ Object.assign(module.exports, {
   scheduleBlockDecorations,
   resetBlockDecorations,
   blockBarsByLine,
+  wrappedBarsIcon,
   barStyle,
   BAR_STYLES,
   tagColor,
