@@ -278,6 +278,7 @@ function activate(context) {
     vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
     vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators),
     vscode.commands.registerCommand('dtlReader.createSyntaxFile', () => require('./features/syntax-starter').createSyntaxFile()),
+    vscode.commands.registerCommand('dtlReader.updateTranslations', options => require('./translation/update').updateTranslations(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
     vscode.commands.registerCommand('dtlReader.pickWordCountTimelines', wordCount.pickGameTimelines)
   );
   context.subscriptions.push(

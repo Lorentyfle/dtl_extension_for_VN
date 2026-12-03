@@ -63,7 +63,7 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./icons/dtl.svg",
+          "light": "./icons/favicon-light.svg",
           "dark": "./icons/favicon.svg"
         }
       },
@@ -77,7 +77,7 @@
         ],
         "configuration": "./dch-language-configuration.json",
         "icon": {
-          "light": "./icons/dtl.svg",
+          "light": "./icons/favicon-light.svg",
           "dark": "./icons/favicon.svg"
         }
       },
@@ -88,7 +88,7 @@
         ],
         "configuration": "./dch-language-configuration.json",
         "icon": {
-          "light": "./icons/dtl.svg",
+          "light": "./icons/favicon-light.svg",
           "dark": "./icons/favicon.svg"
         }
       },
@@ -101,7 +101,7 @@
           ".dtltr"
         ],
         "icon": {
-          "light": "./icons/dtl.svg",
+          "light": "./icons/favicon-light.svg",
           "dark": "./icons/favicon.svg"
         }
       }
@@ -359,6 +359,10 @@
       {
         "command": "dtlReader.createSyntaxFile",
         "title": "DTL Reader: Create a dtl_syntax.json"
+      },
+      {
+        "command": "dtlReader.updateTranslations",
+        "title": "DTL Reader: Update translations (like Dialogic's button)"
       },
       {
         "command": "dtlReader.pickWordCountTimelines",
@@ -1534,6 +1538,12 @@
             "default": "",
             "order": 1,
             "markdownDescription": "Language you are translating the timelines to, as a locale code of Dialogic's translation CSV files (e.g. `fr`, `ja`, `pt_BR`). When set, each translatable line (with a `#id:`) shows its translation next to the original text, and **DTL: Translate Line** writes translations into the CSV. Leave empty to turn translation mode off. Needs the Godot project (`project.godot`) and Dialogic's translation CSVs. Also settable with **DTL: Select Translation Language**."
+          },
+          "dtlReader.translation.dialogicLike": {
+            "type": "boolean",
+            "default": false,
+            "order": 4,
+            "markdownDescription": "**DTL Reader: Update translations** does everything Dialogic's own Update button does, the risky parts included: it empties `dialogic/translation/locales`, and when the translation settings changed since the last update, it erases every translation CSV and `#id` and rebuilds them. Off: those cases are left to Dialogic's button (the command says so). Either way, nothing is written before you see the preview and confirm."
           },
           "dtlReader.translation.showInline": {
             "type": "boolean",

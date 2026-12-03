@@ -284,6 +284,7 @@ async function showWordCountDetails(start = {}) {
   quickPick.matchOnDescription = true;
   const NARRATORS = '$(person) Characters counted as narration...';
   const TIMELINES = '$(checklist) Timelines counted in the whole game...';
+  const UPDATE = '$(sync) Update translations...';
   const build = () => {
     const counts = countFor(chosen);
     const gameSize = gameTimelinePaths().length;
@@ -321,6 +322,7 @@ async function showWordCountDetails(start = {}) {
     items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
     const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
     items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
+    items.push({ label: UPDATE, description: 'like Dialogic\'s button: #id on new lines, CSV rows (shows what changes first)' });
     quickPick.items = items;
     const where = scope === 'game' ? 'the whole game' : scope === 'selected' ? 'the selected timelines' : selection ? 'the selection' : 'this timeline';
     quickPick.title = `What the player reads in ${where}: ${format(counts.words)} words in ${chosen}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
@@ -358,6 +360,11 @@ async function showWordCountDetails(start = {}) {
     if (picked.label === TIMELINES) {
       quickPick.hide();
       await pickGameTimelines();
+      return;
+    }
+    if (picked.label === UPDATE) {
+      quickPick.hide();
+      await vscode.commands.executeCommand('dtlReader.updateTranslations');
       return;
     }
     build(); // a details row: nothing to do
