@@ -30,6 +30,28 @@ const LINES = [
 ];
 exports.LINES = LINES;
 
+// 2.7.0: every closing spelling closes a region.
+const CLOSINGS = [
+  '## @region A',            // 0  0-2
+  'TestCharacter: a',        // 1
+  '#end_region',             // 2
+  '## @region B',            // 3  3-5
+  'TestCharacter: b',        // 4
+  '## @endregion B',         // 5
+  '#region C',               // 6  6-8
+  'TestCharacter: c',        // 7
+  '## @endregion',           // 8
+  '#region D',               // 9  9-11
+  'TestCharacter: d',        // 10
+  '#endregion D',            // 11
+  '#end_region',             // 12 regionBlock: closes nothing (says "#end_region")
+  '#region E',               // 13 regionBlock: never closed (underlined "#region" only)
+  '#end_',                   // 14 completion: endregion E (a plain comment line until written)
+  '## @chapter 2',           // 15 commentTagUndeclared (hint): no dtl_syntax.json describes any tag
+];
+exports.CLOSINGS = CLOSINGS;
+
 exports.prepare = root => {
   fs.writeFileSync(path.join(root, 'timelines', 'regions.dtl'), LINES.join('\n') + '\n');
+  fs.writeFileSync(path.join(root, 'timelines', 'closings.dtl'), CLOSINGS.join('\n') + '\n');
 };

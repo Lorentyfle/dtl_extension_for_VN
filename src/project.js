@@ -15,6 +15,7 @@ const translationView = require('./translation/view');
 const bbcodePreview = require('./features/bbcode-preview');
 const glossaryFeature = require('./features/glossary');
 const customEvents = require('./features/custom-events');
+const { startTimings, lap } = require('./timings');
 
 // =============================================================================
 // PROJECT.GODOT CACHE (characters + audio channels)
@@ -97,6 +98,31 @@ let projectRefresh = null;
 let projectRefreshPending = false;
 
 /**
+ * refreshProjectGodotData() a moment after the last call (2.7.0): for file
+ * watchers, which fire many times in a row (Godot importing, a git checkout).
+ */
+function scheduleProjectRefresh() {
+  clearTimeout(scheduledProjectRefresh);
+  scheduledProjectRefresh = setTimeout(() => { scheduledProjectRefresh = null; refreshProjectGodotData(); }, 400);
+}
+
+/** @type {NodeJS.Timeout | null} */
+let scheduledProjectRefresh = null;
+
+/** Resolves the first time the project has been read (even if that read failed). @type {() => void} */
+let firstReadDone;
+const firstRead = new Promise(resolve => { firstReadDone = resolve; });
+
+/**
+ * Waits for the first read of the project (2.7.0), without asking for
+ * another one: what needs the whole project (every timeline...) waits for
+ * the lists it makes instead of searching the disk on its own at startup.
+ *
+ * @returns {Promise<void>}
+ */
+const whenProjectRead = () => firstRead;
+
+/**
  * Re-read the Godot project (see readProjectGodotData). Refreshes never
  * overlap: one asked for while another runs (several file watchers firing
  * at once, a quick fix saving files...) runs once right after it, so the
@@ -113,13 +139,35 @@ function refreshProjectGodotData() {
     try {
       do {
         projectRefreshPending = false;
-        await readProjectGodotData();
+        refreshReads = new Map(); // 2.7.0: each file read once per refresh, shared by every step
+        try { await readProjectGodotData(); } finally { refreshReads = null; }
       } while (projectRefreshPending);
     } finally {
       projectRefresh = null;
+      // A step that failed must not leave the timelines unchecked for good: checked with what was read.
+      if (!state.projectReadOnce) { state.projectReadOnce = true; problems.scheduleRefreshAllDiagnostics(0); }
+      firstReadDone();
     }
   })();
   return projectRefresh;
+}
+
+/**
+ * Where project.godot is: at the root of the workspace folder when there is only one (checked
+ * first, without searching), else the first one a search finds.
+ *
+ * @returns {Promise<vscode.Uri[]>} none or one
+ */
+async function findProjectGodot() {
+  const folders = vscode.workspace.workspaceFolders || [];
+  // One folder (the usual case): its root is checked first. Several: the search picks, as it always did.
+  if (folders.length === 1) {
+    const candidate = vscode.Uri.joinPath(folders[0].uri, 'project.godot');
+    try {
+      if ((await vscode.workspace.fs.stat(candidate)).type & vscode.FileType.File) { return [candidate]; }
+    } catch (error) { /* not at its root */ }
+  }
+  return vscode.workspace.findFiles('**/project.godot', '**/.godot/**', 1);
 }
 
 /**
@@ -129,7 +177,9 @@ function refreshProjectGodotData() {
  * of these at once.
  */
 async function readProjectGodotData() {
-  const matches = await vscode.workspace.findFiles('**/project.godot', '**/.godot/**', 1);
+  startTimings();
+  const matches = await findProjectGodot();
+  lap('find project.godot');
   if (matches.length === 0) {
     state.cachedCharacterNames = [];
     state.cachedAudioChannels = [];
@@ -150,10 +200,14 @@ async function readProjectGodotData() {
     state.projectRootUri = null;
     state.cachedResourcePaths = [];
     await customEvents.refreshCustomEvents(''); // after the project is gone: its custom events and line events go too
+    state.projectReadOnce = true;
     problems.refreshAllDiagnostics();
     return;
   }
   state.projectRootUri = vscode.Uri.joinPath(matches[0], '..');
+  // 2.7.0: the file list first - the later steps use it instead of searching the project again.
+  await refreshResourcePaths();
+  lap('project file list');
   let dialogicSection = '';
   try {
     const bytes = await vscode.workspace.fs.readFile(matches[0]);
@@ -168,15 +222,20 @@ async function readProjectGodotData() {
       timelines: /directories\/dtl_directory\s*=/.test(dialogicSection),
     };
     state.cachedTimelinePaths = settings.extractDialogicDirectory(text, 'dtl');
+    lap('read project.godot');
     await glossaryFeature.refreshGlossaries(dialogicSection);
+    lap('glossaries');
     const originalLocaleMatch = dialogicSection.match(/(?:^|\n)translation\/original_locale\s*=\s*"([^"]*)"/);
     state.translationOriginalLocale = originalLocaleMatch ? originalLocaleMatch[1] : null;
     await refreshTimelineLabels();
+    lap('timelines and labels');
     state.cachedCharacterPaths = settings.extractCharacterPaths(text);
     await refreshCharacterMoods(state.cachedCharacterPaths);
+    lap('characters');
     const autoloadPaths = settings.extractAutoloadPaths(text);
     state.cachedAutoloadNames = new Set(autoloadPaths.keys());
     await refreshAutoloadSymbols(autoloadPaths);
+    lap('autoloads');
   } catch (error) {
     console.error('DTL Reader: could not read project.godot', error);
     state.cachedCharacterNames = [];
@@ -191,11 +250,14 @@ async function readProjectGodotData() {
     cachedTimelineLabels = new Map();
     state.declaredProjectData = { characters: false, variables: false, timelines: false };
   }
-  await refreshResourcePaths();
   await refreshScriptStrings();
+  lap('script strings');
   await customEvents.refreshCustomEvents(dialogicSection);
   await csvTranslations.refreshTranslations();
+  lap('translations');
+  state.projectReadOnce = true;
   problems.refreshAllDiagnostics();
+  lap('diagnostics');
   if (state.bbcodeCharDecorationType) { bbcodePreview.scheduleBbcodePreview(); } // glossary colors may have changed
   if (state.translationDecorationType) { translationView.updateTranslationGlobeContext(); } // the glossary list may have changed
 }
@@ -272,15 +334,21 @@ async function resolveEnumAliases(symbolsByGlobal) {
   }
   if (missing.size > 0) {
     try {
-      for (const uri of await vscode.workspace.findFiles('**/*.gd', '**/{.git,.godot,node_modules}/**')) {
-        if (missing.size === 0) { break; }
-        let head = '';
-        try { head = await readFileHead(uri, 4096); } catch (error) { continue; }
-        // `class_name Foo`, also after annotations (`@abstract class_name Foo`).
-        const className = (head.match(/^(?:@\w+(?:\([^)\n]*\))?\s+)*class_name\s+([A-Za-z_][A-Za-z0-9_]*)/m) || [])[1];
-        if (!className || !missing.has(className)) { continue; }
-        missing.delete(className);
-        owners.set(className, { ...gdscript.parseGdScript(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8')), scriptPath: toResPathInProject(uri) });
+      // 2.7.0: the scripts of the file list, read once (shared with the other steps), in parallel batches.
+      const scripts = state.cachedResourcePaths.length > 0
+        ? state.cachedResourcePaths.filter(resPath => resPath.endsWith('.gd'))
+        : (await vscode.workspace.findFiles('**/*.gd', '**/{.git,.godot,node_modules}/**')).map(uri => toResPathInProject(uri)).filter(Boolean);
+      for (let start = 0; start < scripts.length && missing.size > 0; start += READ_BATCH) {
+        const batch = scripts.slice(start, start + READ_BATCH);
+        const texts = await Promise.all(batch.map(readProjectText));
+        // In list order: the first script declaring the class wins, as before.
+        batch.forEach((resPath, index) => {
+          // `class_name Foo`, also after annotations (`@abstract class_name Foo`).
+          const className = (texts[index].slice(0, 4096).match(/^(?:@\w+(?:\([^)\n]*\))?\s+)*class_name\s+([A-Za-z_][A-Za-z0-9_]*)/m) || [])[1];
+          if (!className || !missing.has(className)) { return; }
+          missing.delete(className);
+          owners.set(className, { ...gdscript.parseGdScript(texts[index]), scriptPath: resPath });
+        });
       }
     } catch (error) {
       console.error('DTL Reader: could not read the scripts enum aliases point to', error);
@@ -352,23 +420,25 @@ async function resolveUids(uids) {
   const exclude = '**/{.git,.godot,node_modules}/**';
   // One file that can't be read (Godot saving it) skips that file only.
   const headOf = async (uri, length) => { try { return await readFileHead(uri, length); } catch (error) { return ''; } };
+  // 2.7.0: the files come from the project's file list when it is there (no new search), read in parallel batches.
+  const listed = state.cachedResourcePaths.length > 0;
+  const filesOf = async (pattern, test) => (listed
+    ? [...(test === 'uid' ? uidResPaths : state.cachedResourcePaths.filter(resPath => /\.(?:tscn|tres)$/i.test(resPath)))].map(resolveResourcePath)
+    : vscode.workspace.findFiles(pattern, exclude));
   try {
-    for (const uri of await vscode.workspace.findFiles('**/*.uid', exclude)) {
-      if (found.size === wanted.size) { break; }
-      const uid = (await headOf(uri, 128)).replace(/^\uFEFF/, '').trim();
+    await inBatches(await filesOf('**/*.uid', 'uid'), uri => headOf(uri, 128), (uri, head) => {
+      const uid = head.replace(/^\uFEFF/, '').trim();
       const resPath = toResPathInProject(uri);
       if (wanted.has(uid) && !found.has(uid) && resPath) { found.set(uid, resPath.replace(/\.uid$/i, '')); }
-    }
+    }, () => found.size === wanted.size);
     if (found.size < wanted.size) {
-      for (const uri of await vscode.workspace.findFiles('**/*.{tscn,tres}', exclude)) {
-        if (found.size === wanted.size) { break; }
-        const text = await headOf(uri, 512);
+      await inBatches(await filesOf('**/*.{tscn,tres}', 'scene'), uri => headOf(uri, 512), (uri, text) => {
         const newline = text.indexOf('\n');
         const header = newline === -1 ? text : text.slice(0, newline);
         const uid = (header.match(/\buid="(uid:\/\/[^"]+)"/) || [])[1];
         const resPath = toResPathInProject(uri);
         if (uid && wanted.has(uid) && !found.has(uid) && resPath) { found.set(uid, resPath); }
-      }
+      }, () => found.size === wanted.size);
     }
   } catch (error) {
     console.error('DTL Reader: could not resolve uid:// paths', error);
@@ -441,6 +511,69 @@ async function refreshCharacterMoods(characterPaths) {
  */
 const GODOT_METADATA_FILE_PATTERN = /\.(?:import|uid)$/i;
 
+/** The project's .uid files (res:// paths), listed with the others but kept apart. @type {string[]} */
+let uidResPaths = [];
+
+// -----------------------------------------------------------------------------
+// Shared reads (2.7.0): during a refresh each file is read once, and several
+// files are read in parallel batches instead of one after another.
+// -----------------------------------------------------------------------------
+
+/** How many files are read at once. */
+const READ_BATCH = 48;
+
+/** While a refresh runs: res:// path -> its text (a promise). Null otherwise. @type {Map<string, Promise<string>> | null} */
+let refreshReads = null;
+
+/**
+ * A project file's text ('' when it can't be read). During a refresh it is
+ * read once and shared by every step that needs it.
+ *
+ * @param {string} resPath
+ * @returns {Promise<string>}
+ */
+function readProjectText(resPath) {
+  const read = () => Promise.resolve(vscode.workspace.fs.readFile(resolveResourcePath(resPath))).then(bytes => Buffer.from(bytes).toString('utf8'), () => '');
+  if (!refreshReads) { return read(); }
+  if (!refreshReads.has(resPath)) { refreshReads.set(resPath, read()); }
+  return refreshReads.get(resPath);
+}
+
+/**
+ * Several project files' texts, read in parallel batches.
+ *
+ * @param {string[]} resPaths
+ * @returns {Promise<Map<string, string>>} res:// path -> text ('' when unreadable), in the given order
+ */
+async function readProjectTexts(resPaths) {
+  const out = new Map();
+  for (let start = 0; start < resPaths.length; start += READ_BATCH) {
+    const batch = resPaths.slice(start, start + READ_BATCH);
+    const texts = await Promise.all(batch.map(readProjectText));
+    batch.forEach((resPath, index) => out.set(resPath, texts[index]));
+  }
+  return out;
+}
+
+/**
+ * Read items in parallel batches, then handle each result in the items'
+ * order (so the first match wins, as with one-by-one reading); stops
+ * between batches once done() is true.
+ *
+ * @template T, R
+ * @param {T[]} items
+ * @param {(item: T) => Promise<R>} read
+ * @param {(item: T, result: R) => void} handle
+ * @param {() => boolean} done
+ */
+async function inBatches(items, read, handle, done) {
+  for (let start = 0; start < items.length && !done(); start += READ_BATCH) {
+    const batch = items.slice(start, start + READ_BATCH);
+    const results = await Promise.all(batch.map(read));
+    for (let index = 0; index < batch.length && !done(); index++) { handle(batch[index], results[index]); }
+  }
+}
+
 /**
  * Re-list every file under the Godot project root and cache each one as a
  * `res://`-relative path, for the `[voice path="..."]` / `[background
@@ -450,19 +583,22 @@ const GODOT_METADATA_FILE_PATTERN = /\.(?:import|uid)$/i;
 async function refreshResourcePaths() {
   if (!state.projectRootUri) {
     state.cachedResourcePaths = [];
+    uidResPaths = [];
     return;
   }
   try {
     const files = await vscode.workspace.findFiles('**/*', '**/{.git,.godot,node_modules}/**');
     const rootPath = state.projectRootUri.fsPath.replace(/\\/g, '/');
-    state.cachedResourcePaths = files
+    const inProject = files
       .map(uri => uri.fsPath.replace(/\\/g, '/'))
       .filter(fsPath => fsPath.startsWith(rootPath))
-      .filter(fsPath => !GODOT_METADATA_FILE_PATTERN.test(fsPath))
       .map(fsPath => 'res://' + fsPath.slice(rootPath.length).replace(/^\/+/, ''));
+    state.cachedResourcePaths = inProject.filter(resPath => !GODOT_METADATA_FILE_PATTERN.test(resPath));
+    uidResPaths = inProject.filter(resPath => /\.uid$/i.test(resPath)); // for resolveUids, without another search
   } catch (error) {
     console.error('DTL Reader: could not list project resource files', error);
     state.cachedResourcePaths = [];
+    uidResPaths = [];
   }
 }
 
@@ -624,16 +760,33 @@ async function readAllTimelines(current) {
   if (!state.projectRootUri && current) {
     return [{ uri: current.uri, identifier: null, lines: current.getText().split(/\r?\n/) }];
   }
+  // 2.7.0: the project's file list (already made) instead of a search, and a registered timeline
+  // that isn't open from its lines as last read (re-read when it changes on disk), not from disk again.
   let uris = [];
-  try { uris = (await vscode.workspace.findFiles('**/*.dtl', '**/{.git,.godot,node_modules}/**')).filter(uri => /\.dtl$/i.test(uri.fsPath)); } catch (error) { uris = []; }
+  // Only when the workspace is the project itself: a .dtl outside it (another folder of the workspace) is still found.
+  const folders = vscode.workspace.workspaceFolders || [];
+  const workspaceIsProject = folders.length === 1 && state.projectRootUri && normalizeFsPath(folders[0].uri.fsPath) === normalizeFsPath(state.projectRootUri.fsPath);
+  if (workspaceIsProject && state.cachedResourcePaths.length > 0) {
+    uris = state.cachedResourcePaths.filter(resPath => /\.dtl$/i.test(resPath)).map(resPath => resolveResourcePath(resPath));
+  } else {
+    try { uris = (await vscode.workspace.findFiles('**/*.dtl', '**/{.git,.godot,node_modules}/**')).filter(uri => /\.dtl$/i.test(uri.fsPath)); } catch (error) { uris = []; }
+  }
   if (current && !uris.some(uri => normalizeFsPath(uri.fsPath) === normalizeFsPath(current.uri.fsPath || ''))) { uris.push(current.uri); }
+  const openByPath = new Map();
+  for (const document of vscode.workspace.textDocuments) {
+    if (document.uri.fsPath && /\.dtl$/i.test(document.uri.fsPath)) { openByPath.set(normalizeFsPath(document.uri.fsPath), document); }
+  }
+  const identifierByPath = new Map();
+  for (const [identifier, resPath] of state.cachedTimelinePaths) { identifierByPath.set(normalizeFsPath(resolveResourcePath(resPath).fsPath), identifier); }
   const timelines = [];
   for (const uri of uris) {
     try {
-      const open = vscode.workspace.textDocuments.find(document => document.uri.fsPath && normalizeFsPath(document.uri.fsPath) === normalizeFsPath(uri.fsPath));
-      const text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-      const identifier = findTimelineIdentifier({ uri });
-      timelines.push({ uri: open ? open.uri : uri, identifier, lines: text.split(/\r?\n/) });
+      const key = normalizeFsPath(uri.fsPath);
+      const open = openByPath.get(key);
+      const identifier = identifierByPath.has(key) ? identifierByPath.get(key) : null;
+      const cached = !open && identifier !== null ? state.cachedTimelineLines.get(identifier) : undefined;
+      const lines = open ? open.getText().split(/\r?\n/) : cached || Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8').split(/\r?\n/);
+      timelines.push({ uri: open ? open.uri : uri, identifier, lines });
     } catch (error) {
       // unreadable timeline - skip it
     }
@@ -659,9 +812,8 @@ async function readAllTimelines(current) {
  */
 async function refreshScriptStrings() {
   scriptStringsByFile.clear();
-  for (const resPath of state.cachedResourcePaths) {
-    if (isOwnScript(resPath)) { scriptStringsByFile.set(resPath, readScriptStrings(await readScriptText(resPath))); }
-  }
+  const texts = await readProjectTexts(state.cachedResourcePaths.filter(isOwnScript));
+  for (const [resPath, text] of texts) { scriptStringsByFile.set(resPath, readScriptStrings(text)); }
   state.cachedScriptStrings = new Set([...scriptStringsByFile.values()].flatMap(strings => [...strings]));
 }
 
@@ -694,6 +846,11 @@ function readScriptStrings(text) {
 async function onScriptChanged(uri) {
   const resPath = toResPath(uri);
   if (!resPath) { return; }
+  if (refreshReads) {
+    // Saved while a refresh runs: its shared copy is old. Forget it, and run the refresh once more.
+    refreshReads.delete(resPath);
+    projectRefreshPending = true;
+  }
   const text = await readScriptText(resPath);
   const isAutoload = [...state.cachedAutoloadSymbols.values()].some(symbols => symbols.scriptPath === resPath);
   // An enum alias's owner too: its values feed the autoload's alias.
@@ -728,11 +885,15 @@ function projectGodotUri() {
 }
 
 Object.assign(module.exports, {
+  readProjectText,
+  readProjectTexts,
   resolveResourcePath,
   refreshTimelineLabels,
   currentTimelineLines,
   timelineKey,
   refreshProjectGodotData,
+  scheduleProjectRefresh,
+  whenProjectRead,
   refreshResourcePaths,
   normalizeFsPath,
   findTimelineIdentifier,

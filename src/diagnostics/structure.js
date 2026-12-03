@@ -61,11 +61,10 @@ const OPENERS = new Set(['if', 'elif', 'else', 'choice']);
 function findStructureDiagnostics(document) {
   const problems = require('./index');
   const diagnostics = [];
-  const texts = syntax.documentLines(document);
+  const texts = problems.documentTexts(document);
   const closesIds = dialogicClosesIds();
   /** @type {{line: number, endLine: number, stripped: string, indent: string, claim: object | null, isShortcode: boolean}[]} */
-  const list = [];
-  dialogicLines.forEachEventStart(texts, event => list.push(event), { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: closesIds });
+  const list = problems.documentEvents(document).slice(); // the same events, found once for every check
   const whole = line => new vscode.Range(line, texts[line].length - dialogicLines.stripLeft(texts[line]).length, line, texts[line].length);
   const eventOf = item => (item.claim ? item.claim.event : (item.isShortcode ? 'shortcode' : 'text'));
 

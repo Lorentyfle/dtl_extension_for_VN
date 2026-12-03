@@ -264,4 +264,11 @@ exports.run = suite(async () => {
     fs.rmSync(userDir, { recursive: true, force: true });
     check('play: test user dir cleaned up', !fs.existsSync(userDir), userDir);
   }
+  {
+    // 2.7.0: the refresh's steps are timed; the file list comes first (the later steps use it).
+    const ext = vscode.extensions.all.find(e => e.id === 'lorentyfle.dtl-reader');
+    const steps = ext.exports.forTests.timings().map(([name]) => name);
+    check('timings: the last refresh was timed, the file list right after finding project.godot, diagnostics last',
+      steps[0] === 'find project.godot' && steps[1] === 'project file list' && steps[steps.length - 1] === 'diagnostics' && steps.includes('autoloads') && steps.includes('script strings'), steps);
+  }
 });

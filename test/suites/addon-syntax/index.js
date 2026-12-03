@@ -71,5 +71,18 @@ exports.run = suite(async () => {
   check('token: fade is an option name', tokenAt(3, 18) === 'dtlOption', decoded.filter(t => t.line === 3));
   check('token: screen_shake label="start" is a label', tokenAt(5, 33) === 'dtlLabel', decoded.filter(t => t.line === 5));
   check('token: mode="wild" (an addon role with a colour) is not a token', !tokenAt(5, 20), decoded.filter(t => t.line === 5));
+  // ---- 2.7.0: dtl_syntax.json in Dialogic's extensions folder, at any depth
+  const syntaxModules = Object.keys(require.cache).filter(key => key.toLowerCase().replace(/\\/g, '/').endsWith('/src/features/addon-syntax.js')).map(key => require.cache[key].exports);
+  const live = syntaxModules.find(module => module.syntaxFiles().length > 0) || syntaxModules[0];
+  check('an extension\'s own dtl_syntax.json (dialogic_additions/IdAudio/) is read, next to the addon\'s',
+    !!live && live.syntaxFiles().includes('res://addons/dialogic_additions/IdAudio/dtl_syntax.json') && live.syntaxFiles().includes('res://addons/my_addon/dtl_syntax.json') && live.textTags.has('from_extension'),
+    live && live.syntaxFiles());
+  const isSyntax = (live || {}).isSyntaxFile || (() => false);
+  check('which files are read: an addon\'s folder, anywhere in the extensions folder (also outside addons/), nowhere else',
+    isSyntax('res://addons/a/dtl_syntax.json', 'res://addons/dialogic_additions/') && isSyntax('res://game/extensions/Clothes/dtl_syntax.json', 'res://game/extensions/')
+    && isSyntax('res://addons/dialogic_additions/A/B/dtl_syntax.json', 'res://addons/dialogic_additions/')
+    && !isSyntax('res://addons/a/b/dtl_syntax.json', 'res://addons/dialogic_additions/') && !isSyntax('res://other/dtl_syntax.json', 'res://addons/dialogic_additions/')
+    && !isSyntax('res://addons/dialogic_additions/A/not_dtl_syntax.json', 'res://addons/dialogic_additions/')
+    && !isSyntax('res://addons/Dialogic_Additions/A/dtl_syntax.json', 'res://addons/dialogic_additions/'));
   void document;
 });

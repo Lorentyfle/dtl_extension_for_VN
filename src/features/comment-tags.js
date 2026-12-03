@@ -30,10 +30,11 @@ const syntax = require('../timeline/syntax');
 
 /** Tags the reader itself knows, whatever the addons declare. */
 const BUILT_IN_TAGS = {
-  // A reading aid, like Godot's #region / #endregion (both spellings are read):
+  // A reading aid, like Godot's #region / #endregion (both spellings are read,
+  // and every closing spelling: end_region / endregion, with # or ## @):
   // folds, shows in the outline and gets the gutter bracket. An addon's own
   // "region" (in its dtl_syntax.json) replaces it.
-  region: { doc: 'A region of the timeline, to fold and find it in the outline (like Godot\'s `#region`). Close it with `## @end_region` (or `#endregion`); the name there is optional, and checked when written.', block: 'end_region', unclosed: 'error', check: 'regionBlock',
+  region: { doc: 'A region of the timeline, to fold and find it in the outline (like Godot\'s `#region`). Close it with `## @end_region` or `#endregion` (`endregion` / `end_region` both work); the name there is optional, and checked when written.', block: 'end_region', unclosed: 'error', check: 'regionBlock',
     args: [{ name: 'name', role: 'string', rest: true, optional: true, doc: 'Its name, shown in the outline and on its closing line.' }], show: { fold: true, outline: true } },
   not_dead: { doc: 'DTL Reader: the `if` / `elif` / choice below (and its chain) is never reported as dead (`deadBranch`), for a value the reader can\'t see being written.', above: ['if', 'elif', 'else', 'choice'], args: [{ name: 'reason', role: 'string', rest: true, optional: true }] },
 };
@@ -60,11 +61,30 @@ function tagDefinitions() {
 /** Whether any addon declares comment tags (else an unknown tag is no one's business). */
 const anyAddonTags = () => require('./addon-syntax').commentTags.size > 0;
 
-/** The end tags of the block tags: end name -> opening tag name. @returns {Map<string, string>} */
+/**
+ * The other spelling of an end tag: `end_x` <-> `endx` (2.7.0: both close
+ * the block, whichever one the addon declares). Null when it has none.
+ *
+ * @param {string} end
+ * @returns {string | null}
+ */
+function otherEndSpelling(end) {
+  if (/^end_[A-Za-z0-9]/.test(end)) { return `end${end.slice(4)}`; }
+  if (/^end[A-Za-z0-9]/.test(end)) { return `end_${end.slice(3)}`; }
+  return null;
+}
+
+/** The end tags of the block tags: end name (both spellings) -> opening tag name. @returns {Map<string, string>} */
 function endTags() {
+  const definitions = tagDefinitions();
   const out = new Map();
-  for (const [name, definition] of tagDefinitions()) {
+  for (const [name, definition] of definitions) {
     if (typeof definition.block === 'string') { out.set(definition.block, name); }
+  }
+  // The other spelling, unless it is a tag (or an end tag) of its own.
+  for (const [end, name] of [...out]) {
+    const other = otherEndSpelling(end);
+    if (other && end !== name && !definitions.has(other) && !out.has(other)) { out.set(other, name); }
   }
   return out;
 }
@@ -83,13 +103,13 @@ const asList = value => (Array.isArray(value) ? value.map(String) : typeof value
  * @returns {{name: string, nameStart: number, argsText: string, argsStart: number, indent: number} | null}
  */
 function parseTagLine(text) {
-  // Godot's spelling of a region: #region Name / #endregion.
-  const godot = /^(\s*)#(region|endregion)(?=\s|$)(.*)$/.exec(text);
+  // Godot's spelling of a region: #region Name / #endregion (or #end_region).
+  const godot = /^(\s*)#(region|endregion|end_region)(?=\s|$)(.*)$/.exec(text);
   if (godot) {
     const nameStart = godot[1].length + 1;
     const rest = godot[3].replace(/\s#.*$/, ''); // a comment after it, as Godot allows
     const argsStart = nameStart + godot[2].length + (rest.length - rest.trimStart().length);
-    return { name: godot[2] === 'region' ? 'region' : 'end_region', nameStart, tokenLength: godot[2].length + 1, argsText: rest.trim(), argsStart, indent: godot[1].replace(/\t/g, '    ').length, godot: true };
+    return { name: godot[2] === 'region' ? 'region' : 'end_region', nameStart, tokenLength: godot[2].length + 1, argsText: rest.trim(), argsStart, indent: godot[1].replace(/\t/g, '    ').length, godot: true, written: `#${godot[2]}` };
   }
   const match = /^(\s*)##\s*@([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(text);
   if (!match || /^\s*###/.test(text)) { return null; }
@@ -258,7 +278,7 @@ function scanTimeline(lines) {
     const tag = parseTagLine(text);
     if (!tag) { continue; }
     if (tag.godot && addonRegion) { tag.name = tag.name === 'region' ? GODOT_REGION : GODOT_END_REGION; }
-    const nameEnd = tag.nameStart + tag.name.length;
+    const nameEnd = tag.nameStart - 1 + tag.tokenLength; // the tag as written (#endregion, @end_x...)
 
     // ---- an end tag
     if (ends.has(tag.name) && (!definitions.has(tag.name) || open.some(block => block.name === ends.get(tag.name)))) {
@@ -268,7 +288,7 @@ function scanTimeline(lines) {
       tags.push({ line, name: tag.name, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args: [], definition: null, isEnd: true });
       checkChainBreak(line, tag);
       if (index === -1) {
-        problem(line, tag.nameStart - 1, nameEnd, openerCheck, `${tag.godot ? '#endregion' : `@${tag.name}`} closes nothing: no ${tag.godot ? 'region' : `@${opener}`} is open here.`);
+        problem(line, tag.nameStart - 1, nameEnd, openerCheck, `${tag.godot ? tag.written : `@${tag.name}`} closes nothing: no ${tag.godot ? 'region' : `@${opener}`} is open here.`);
         continue;
       }
       // Blocks opened inside it and never closed end here too.
@@ -289,6 +309,9 @@ function scanTimeline(lines) {
     if (!definition) {
       if (anyAddonTags()) {
         problem(line, tag.nameStart - 1, nameEnd, 'commentTagUnknown', `@${tag.name} is not a tag any addon of this project declares (dtl_syntax.json "comment_tags"): no tool reads it.`);
+      } else {
+        // 2.7.0: no dtl_syntax.json describes any tag yet: a hint, whose quick fix creates a starter.
+        problem(line, tag.nameStart - 1, nameEnd, 'commentTagUndeclared', `@${tag.name} is not described by any dtl_syntax.json, so DTL Reader can't colour, explain or check it. The quick fix creates a starter dtl_syntax.json.`);
       }
       continue;
     }
@@ -325,7 +348,7 @@ function scanTimeline(lines) {
           for (const inner of open.splice(index)) { if (inner.name === tag.name && inner.indent >= tag.indent) { inner.endLine = line - 1; } else { closeUnclosed(inner, line - 1, lines, problem); } }
         }
       }
-      const block = { name: tag.name, definition, line, indent: tag.indent, nameStart: tag.nameStart, args, endLine: -1, closeLine: -1, target, godot: !!tag.godot };
+      const block = { name: tag.name, definition, line, indent: tag.indent, nameStart: tag.nameStart, tokenLength: tag.tokenLength, args, endLine: -1, closeLine: -1, target, godot: !!tag.godot };
       blocks.push(block);
       open.push(block);
     }
@@ -353,7 +376,7 @@ function closeUnclosed(block, lastLine, lines, problem) {
   } else {
     block.endLine = lastLine;
     block.unclosedError = true;
-    problem(block.line, block.nameStart - 1, block.nameStart + block.name.length, block.definition.check || 'commentTagBlock',
+    problem(block.line, block.nameStart - 1, block.nameStart - 1 + (block.tokenLength || block.name.length + 1), block.definition.check || 'commentTagBlock',
       block.godot ? '#region is never closed: add #endregion (or ## @end_region) after its last line.' : unclosed === 'attached' ? `@${block.name} is attached to nothing (no line just below it) and no @${block.definition.block} closes it.` : `@${block.name} is never closed: add @${block.definition.block} after its last line.`);
   }
 }
@@ -423,7 +446,7 @@ function globMatches(glob, resPath) {
  */
 function commentTagRoleRanges(lines) {
   const out = [];
-  if (!lines.some(text => /^\s*##/.test(text))) { return out; }
+  if (!lines.some(text => /^\s*(?:##|#(?:region|endregion|end_region)(?:\s|$))/.test(text))) { return out; } // no tag line: nothing to colour
   const scan = scanTimeline(lines);
   for (const tag of scan.tags) {
     if (!tag.definition && !tag.isEnd) { continue; }
@@ -883,8 +906,9 @@ function provideCommentTagCompletions(document, position) {
     return items;
   }
   // Godot's spelling: #region / #endregion (with the open region's name).
-  const godotMatch = /^\s*#([a-z]*)$/.exec(before);
-  if (godotMatch && ('region'.startsWith(godotMatch[1]) || 'endregion'.startsWith(godotMatch[1])) && tagDefinitions().has('region')) {
+  const godotMatch = /^\s*#([a-z_]*)$/.exec(before);
+  const godotTyped = godotMatch ? godotMatch[1] : '';
+  if (godotMatch && ['region', 'endregion', 'end_region'].some(word => word.startsWith(godotTyped)) && tagDefinitions().has('region')) {
     const lines = syntax.documentLines(document).slice(0, position.line);
     const open = scanTimeline(lines).blocks.filter(block => block.name === 'region' && block.closeLine === -1 && block.endLine >= position.line - 1);
     const items = [];
@@ -898,6 +922,7 @@ function provideCommentTagCompletions(document, position) {
       const end = new vscode.CompletionItem(name ? `endregion ${name}` : 'endregion', vscode.CompletionItemKind.Keyword);
       end.detail = `closes the region of line ${innermost.line + 1}`;
       end.sortText = '0_end';
+      if (godotTyped.includes('_')) { end.filterText = 'end_region'; } // "#end_" typed: still offered (it inserts Godot's endregion)
       items.push(end);
     }
     return items;

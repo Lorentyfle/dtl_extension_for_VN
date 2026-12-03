@@ -20,8 +20,8 @@ const lines = require('../timeline/dialogic-lines');
 function findTextReadAsEventDiagnostics(document) {
   const problems = require('./index');
   const diagnostics = [];
-  const texts = syntax.documentLines(document);
-  lines.forEachEventStart(texts, event => {
+  const texts = problems.documentTexts(document);
+  problems.documentEvents(document).forEach(event => {
     if (!event.claim) { return; }
     const start = event.indent.length;
     const range = new vscode.Range(event.line, start, event.line, texts[event.line].length);
@@ -40,7 +40,7 @@ function findTextReadAsEventDiagnostics(document) {
       : ' If it is text, start it differently (a capital letter, or a speaker).';
     problems.pushDiagnostic(diagnostics, 'textReadAsEvent', range,
       `Dialogic reads this line as ${what}, not as text: ${problem.reason}.${advice} (${event.claim.source})`);
-  }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: require('./structure').dialogicClosesIds() });
+  });
   return diagnostics;
 }
 
@@ -88,8 +88,8 @@ function findInlineHash(text, from) {
 function findInlineCommentDiagnostics(document) {
   const problems = require('./index');
   const diagnostics = [];
-  const texts = syntax.documentLines(document);
-  lines.forEachEventStart(texts, event => {
+  const texts = problems.documentTexts(document);
+  problems.documentEvents(document).forEach(event => {
     if (!event.claim || !COMMAND_EVENTS.has(event.claim.event)) { return; }
     if (lines.textReadAsEventProblem(event.stripped, event.claim)) { return; } // already an error: text read as an event
     const text = texts[event.line];
@@ -97,7 +97,7 @@ function findInlineCommentDiagnostics(document) {
     if (hash === -1) { return; }
     problems.pushDiagnostic(diagnostics, 'inlineComment', new vscode.Range(event.line, hash, event.line, text.length),
       `Not a comment: Dialogic only treats a line STARTING with "#" as one, so this "#…" is part of the \`${event.claim.event}\` event and breaks it. Put the comment on its own line. (Modules/Comment/event_comment.gd:50)`);
-  }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: require('./structure').dialogicClosesIds() });
+  });
   return diagnostics;
 }
 
@@ -153,8 +153,8 @@ function findUnquotedValues(text, from, to) {
 function findUnquotedValueDiagnostics(document) {
   const problems = require('./index');
   const diagnostics = [];
-  const texts = syntax.documentLines(document);
-  lines.forEachEventStart(texts, event => {
+  const texts = problems.documentTexts(document);
+  problems.documentEvents(document).forEach(event => {
     const isTail = event.claim && SHORTCODE_TAIL_EVENTS.has(event.claim.event);
     if (!event.isShortcode && !isTail) { return; }
     for (let line = event.line; line <= event.endLine; line++) {
@@ -189,7 +189,7 @@ function findUnquotedValueDiagnostics(document) {
         }
       }
     }
-  }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: require('./structure').dialogicClosesIds() });
+  });
   return diagnostics;
 }
 

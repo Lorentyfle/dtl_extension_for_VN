@@ -16,9 +16,9 @@ function findValueDiagnostics(document) {
   const problems = require('./index');
   const diagnostics = [];
   if (!state.projectRootUri) { return diagnostics; }
-  const texts = syntax.documentLines(document);
+  const texts = problems.documentTexts(document);
   const paths = pathSet();
-  dialogicLines.forEachEventStart(texts, event => {
+  problems.documentEvents(document).forEach(event => {
     const text = texts[event.line];
     const kind = event.claim ? event.claim.event : (event.isShortcode ? syntax.bracketEventName(event.stripped) : 'text');
     if (kind === 'text' || kind === 'comment' || kind === 'choice') { return; }
@@ -54,7 +54,7 @@ function findValueDiagnostics(document) {
           `${found[1]} doesn't exist in the project.`);
       }
     }
-  }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: require('./structure').dialogicClosesIds() });
+  });
   return diagnostics;
 }
 

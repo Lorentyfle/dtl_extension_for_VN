@@ -7,6 +7,7 @@
 // -----------------------------------------------------------------------------
 const vscode = require('vscode');
 const syntax = require('../timeline/syntax');
+const state = require('../state');
 
 /** The characters whose lines count as narration (dtlReader.narratorCharacters). */
 function narratorCharacters() {
@@ -30,6 +31,8 @@ function readingTime(words) {
   return `about ${hours} h${rest > 0 ? ` ${rest} min` : ''}`;
 }
 
+/** `Name:` or `Name (portrait):` at the start of a text line (built once, on first use). @type {RegExp | null} */
+let speakerPattern = null;
 /** Reading speed for the time estimate, in words a minute. */
 const WORDS_PER_MINUTE = 200;
 /** Letters of languages written without spaces: each one counts as a word (as Google Docs does). */
@@ -91,7 +94,7 @@ function shownText(line, language, narrators = null) {
   } else {
     if (!syntax.isPlayerFacingTextLine(body)) { return null; }
     if (require('../timeline/dialogic-lines').claimOf(body)) { return null; } // Dialogic reads it as an event
-    const speakerMatch = body.match(new RegExp(`^\\s*(${syntax.CHARACTER_NAME_SOURCE})\\s*(?:\\([^)]*\\))?\\s*:\\s*`, 'u'));
+    const speakerMatch = body.match(speakerPattern || (speakerPattern = new RegExp(`^\\s*(${syntax.CHARACTER_NAME_SOURCE})\\s*(?:\\([^)]*\\))?\\s*:\\s*`, 'u')));
     speaker = speakerMatch ? syntax.stripCharacterNameQuotes(speakerMatch[1]) : '';
     // A character listed in dtlReader.narratorCharacters speaks as the narration.
     kind = speakerMatch && !(narrators || narratorCharacters()).has(speaker) ? 'dialogue' : 'narration';
@@ -161,6 +164,8 @@ function joinContinuedLines(lines) {
 /** @type {vscode.StatusBarItem | null} */
 let item = null;
 let pending = null;
+/** @type {{key: string, total: object} | null} the active timeline's last whole count */
+let lastTotal = null;
 
 /** Create the status bar item (once). */
 function createWordCountItem(context) {
@@ -169,7 +174,8 @@ function createWordCountItem(context) {
   item.name = 'DTL Reader: words';
   item.command = 'dtlReader.wordCountDetails';
   context.subscriptions.push(item);
-  updateWordCount();
+  // 2.7.0: counted once the project is read (its translations known), not during the startup rush.
+  require('../project').whenProjectRead().then(updateWordCount);
 }
 
 /** Recount a moment after the editing stops. */
@@ -182,13 +188,17 @@ const format = n => n.toLocaleString('en-US');
 
 /** Recount the active timeline (and its selection). */
 function updateWordCount() {
-  if (!item) { return; }
+  if (!item || !state.projectReadOnce) { return; } // the first count comes when the project is read
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'dtl' || vscode.workspace.getConfiguration('dtlReader').get('wordCount', true) === false) { item.hide(); return; }
   const translations = require('../translation/translations');
   const language = translations.getTranslationLanguage();
   const lines = syntax.documentLines(editor.document);
-  const total = countLines(lines, language);
+  // 2.7.0: the whole timeline is counted again only when it (or what the count depends on) changed,
+  // not each time the cursor moves.
+  const totalKey = [editor.document.uri.toString(), editor.document.version, language, state.translationsVersion, [...narratorCharacters()].join('\n')].join('|');
+  if (!lastTotal || lastTotal.key !== totalKey) { lastTotal = { key: totalKey, total: countLines(lines, language) }; }
+  const total = lastTotal.total;
   const selection = editor.selection;
   let selected = null;
   if (!selection.isEmpty) {
@@ -284,6 +294,7 @@ async function showWordCountDetails(start = {}) {
   quickPick.matchOnDescription = true;
   const NARRATORS = '$(person) Characters counted as narration...';
   const TIMELINES = '$(checklist) Timelines counted in the whole game...';
+  const UPDATE = '$(sync) Update translations...';
   const build = () => {
     const counts = countFor(chosen);
     const gameSize = gameTimelinePaths().length;
@@ -321,6 +332,7 @@ async function showWordCountDetails(start = {}) {
     items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
     const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
     items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
+    items.push({ label: UPDATE, description: 'like Dialogic\'s button: #id on new lines, CSV rows (shows what changes first)' });
     quickPick.items = items;
     const where = scope === 'game' ? 'the whole game' : scope === 'selected' ? 'the selected timelines' : selection ? 'the selection' : 'this timeline';
     quickPick.title = `What the player reads in ${where}: ${format(counts.words)} words in ${chosen}${chosen !== original && counts.untranslated > 0 ? ' [NOT EXACT]' : ''}`;
@@ -358,6 +370,11 @@ async function showWordCountDetails(start = {}) {
     if (picked.label === TIMELINES) {
       quickPick.hide();
       await pickGameTimelines();
+      return;
+    }
+    if (picked.label === UPDATE) {
+      quickPick.hide();
+      await vscode.commands.executeCommand('dtlReader.updateTranslations');
       return;
     }
     build(); // a details row: nothing to do

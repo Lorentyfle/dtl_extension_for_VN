@@ -158,7 +158,7 @@ function findCharacterNameAtPosition(document, position) {
  * @returns {{name: string, mood: string|null} | null}
  */
 function findLineSpeaker(text) {
-  const match = text.match(new RegExp(`^\\s*(${CHARACTER_NAME_SOURCE})\\s*(?:\\((${PORTRAIT_NAME_SOURCE})\\))?\\s*:`, 'u'));
+  const match = text.match(SPEAKER_AND_PORTRAIT_PATTERN);
   if (!match) { return null; }
   const name = stripCharacterNameQuotes(match[1]);
   return RESERVED_LINE_KEYWORDS.has(name) ? null : { name, mood: match[2] || null };
@@ -179,7 +179,7 @@ function findLineSpeaker(text) {
  * @returns {boolean}
  */
 function isInsideDialogueText(beforeCursor) {
-  const colonMatch = beforeCursor.match(new RegExp(`^\\s*${CHARACTER_NAME_SOURCE}\\s*:`, 'u'));
+  const colonMatch = beforeCursor.match(SPEAKER_COLON_PATTERN);
 
   let textStart;
   if (colonMatch) {
@@ -268,8 +268,16 @@ function isBareNarrationLine(beforeCursor) {
  * @param {string} lineText
  * @returns {boolean}
  */
+// 2.7.0: built once (they were built again on every call, for every line of a timeline).
+/** `Name:` / `"Name":` at the start of a line. */
+const SPEAKER_COLON_PATTERN = new RegExp(`^\\s*${CHARACTER_NAME_SOURCE}\\s*:`, 'u');
+/** `Name (portrait):` at the start of a line: groups 1 the name, 2 the portrait. */
+const SPEAKER_AND_PORTRAIT_PATTERN = new RegExp(`^\\s*(${CHARACTER_NAME_SOURCE})\\s*(?:\\((${PORTRAIT_NAME_SOURCE})\\))?\\s*:`, 'u');
+/** A character name after an optional join / update / leave: group 1. */
+const CHARACTER_EVENT_NAME_PATTERN = new RegExp(`^\\s*(?:(?:join|update|leave)\\s+)?(${CHARACTER_NAME_SOURCE})`, 'u');
+
 function isPlayerFacingTextLine(lineText) {
-  if (new RegExp(`^\\s*${CHARACTER_NAME_SOURCE}\\s*:`, 'u').test(lineText)) {
+  if (SPEAKER_COLON_PATTERN.test(lineText)) {
     return true; // Character: ... (bare or quoted name)
   }
   if (/^\s*-\s/.test(lineText)) {
@@ -510,7 +518,7 @@ function formatCharacterName(name) {
  * @returns {string | null}
  */
 function findLineCharacter(text) {
-  const match = text.match(new RegExp(`^\\s*(?:(?:join|update|leave)\\s+)?(${CHARACTER_NAME_SOURCE})`, 'u'));
+  const match = text.match(CHARACTER_EVENT_NAME_PATTERN);
   if (!match) { return null; }
   const name = stripCharacterNameQuotes(match[1]);
   return RESERVED_LINE_KEYWORDS.has(name) ? null : name;

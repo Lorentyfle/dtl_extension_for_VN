@@ -113,7 +113,7 @@ function findExpressionDiagnostics(document) {
   const diagnostics = [];
   if (!state.projectRootUri) { return diagnostics; } // no project: names and types can't be known
   const context = projectContext();
-  const texts = syntax.documentLines(document);
+  const texts = problems.documentTexts(document);
   const report = (code, line, start, end, message) => problems.pushDiagnostic(diagnostics, code, new vscode.Range(line, start, line, Math.max(end, start + 1)), message);
   const reportAll = (found, line, offset, fallback, prefix) => {
     for (const problem of found) {
@@ -121,7 +121,7 @@ function findExpressionDiagnostics(document) {
     }
   };
 
-  dialogicLines.forEachEventStart(texts, event => {
+  problems.documentEvents(document).forEach(event => {
     const text = texts[event.line];
     const kind = event.claim ? event.claim.event : (event.isShortcode ? 'shortcode' : 'text');
     if (event.claim && dialogicLines.textReadAsEventProblem(event.stripped, event.claim)) { return; } // textReadAsEvent already reports it
@@ -238,7 +238,7 @@ function findExpressionDiagnostics(document) {
         }
       }
     }
-  }, { isShortcode: stripped => !!syntax.bracketEventName(stripped), idClosesShortcodes: require('./structure').dialogicClosesIds() });
+  });
 
   /**
    * Check a condition (an if / elif, a choice's [if]).

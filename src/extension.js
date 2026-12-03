@@ -53,7 +53,7 @@ function activate(context) {
   const glossaryWatcher = vscode.workspace.createFileSystemWatcher('**/*.tres');
   const onGlossaryFile = uri => {
     const resPath = state.projectRootUri ? 'res://' + project.normalizeFsPath(uri.fsPath).slice(project.normalizeFsPath(state.projectRootUri.fsPath).length).replace(/^\/+/, '') : '';
-    if (state.cachedGlossaryEntries.some(entry => entry.file.toLowerCase() === resPath)) { project.refreshProjectGodotData(); }
+    if (state.cachedGlossaryEntries.some(entry => entry.file.toLowerCase() === resPath)) { project.scheduleProjectRefresh(); }
   };
   glossaryWatcher.onDidChange(onGlossaryFile);
   glossaryWatcher.onDidCreate(onGlossaryFile);
@@ -70,15 +70,21 @@ function activate(context) {
   // Watch project.godot
   // ---------------------------------------------------------------------------
   const watcher = vscode.workspace.createFileSystemWatcher('**/project.godot');
-  watcher.onDidChange(project.refreshProjectGodotData);
-  watcher.onDidCreate(project.refreshProjectGodotData);
-  watcher.onDidDelete(project.refreshProjectGodotData);
+  // 2.7.0: a burst of file events (Godot importing, a git checkout) re-reads the project once, after it.
+  watcher.onDidChange(project.scheduleProjectRefresh);
+  watcher.onDidCreate(project.scheduleProjectRefresh);
+  watcher.onDidDelete(project.scheduleProjectRefresh);
   context.subscriptions.push(watcher);
   // Resource files only need a re-list on create/delete (a file's content
   // changing doesn't affect its res:// path), so change events are ignored
   // to avoid needless rescans while e.g. an image is being edited.
   const resourceWatcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
-  const onResourceListed = async () => { await project.refreshResourcePaths(); problems.refreshAllDiagnostics(); }; // missingPath follows
+  // missingPath follows. 2.7.0: once after a burst (Godot creates and deletes many files while it runs).
+  let resourcesPending = null;
+  const onResourceListed = () => {
+    clearTimeout(resourcesPending);
+    resourcesPending = setTimeout(async () => { await project.refreshResourcePaths(); problems.scheduleRefreshAllDiagnostics(); }, 1000);
+  };
   resourceWatcher.onDidCreate(onResourceListed);
   resourceWatcher.onDidDelete(onResourceListed);
   context.subscriptions.push(resourceWatcher);
@@ -87,9 +93,9 @@ function activate(context) {
   // refresh is simple and cheap enough to just re-run on any of them
   // changing, rather than tracking per-character invalidation by hand.
   const moodWatcher = vscode.workspace.createFileSystemWatcher('**/*.{dch,tscn}');
-  moodWatcher.onDidChange(project.refreshProjectGodotData);
-  moodWatcher.onDidCreate(project.refreshProjectGodotData);
-  moodWatcher.onDidDelete(project.refreshProjectGodotData);
+  moodWatcher.onDidChange(project.scheduleProjectRefresh);
+  moodWatcher.onDidCreate(project.scheduleProjectRefresh);
+  moodWatcher.onDidDelete(project.scheduleProjectRefresh);
   context.subscriptions.push(moodWatcher);
   // Scripts: an autoload's (the do/if/elif Global.member autocomplete and
   // hover) or a custom event's re-reads the project; any other one only its
@@ -97,8 +103,8 @@ function activate(context) {
   // A script created or deleted may be a new autoload: the project is re-read.
   const scriptWatcher = vscode.workspace.createFileSystemWatcher('**/*.gd');
   scriptWatcher.onDidChange(project.onScriptChanged);
-  scriptWatcher.onDidCreate(project.refreshProjectGodotData);
-  scriptWatcher.onDidDelete(project.refreshProjectGodotData);
+  scriptWatcher.onDidCreate(project.scheduleProjectRefresh);
+  scriptWatcher.onDidDelete(project.scheduleProjectRefresh);
   context.subscriptions.push(scriptWatcher);
   // Timelines feed cross-timeline `jump Timeline/label` - re-read their
   // labels when one changes on disk, then re-check every open timeline.
@@ -108,14 +114,18 @@ function activate(context) {
   const onIdsChanged = uri => {
     if (customEvents.isIdsFile(uri)) { customEvents.refreshIds().then(problems.refreshAllDiagnostics); }
     // 2.4.0: an addon's syntax description changed: re-read the custom events (and the descriptions).
-    if (/[\\/]addons[\\/][^\\/]+[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.refreshProjectGodotData(); }
+    if (/[\\/]dtl_syntax\.json$/i.test(uri.fsPath)) { project.scheduleProjectRefresh(); } // an addon's or an extension's (any folder)
   };
   idsWatcher.onDidChange(onIdsChanged);
   idsWatcher.onDidCreate(onIdsChanged);
   idsWatcher.onDidDelete(onIdsChanged);
   context.subscriptions.push(idsWatcher);
   const timelineWatcher = vscode.workspace.createFileSystemWatcher('**/*.dtl');
-  const refreshTimelines = async () => { await project.refreshTimelineLabels(); problems.refreshAllDiagnostics(); };
+  let timelinesPending = null;
+  const refreshTimelines = () => {
+    clearTimeout(timelinesPending);
+    timelinesPending = setTimeout(async () => { await project.refreshTimelineLabels(); problems.scheduleRefreshAllDiagnostics(); }, 300);
+  };
   timelineWatcher.onDidChange(refreshTimelines);
   timelineWatcher.onDidCreate(refreshTimelines);
   timelineWatcher.onDidDelete(refreshTimelines);
@@ -229,18 +239,20 @@ function activate(context) {
   context.subscriptions.push(
     // A timeline opened (or closed) changes what the others jump to and
     // use - even one not registered yet - so all of them are re-checked.
-    vscode.workspace.onDidOpenTextDocument(document => (document.languageId === 'dtl' ? problems.refreshAllDiagnostics() : problems.updateDiagnostics(document)))
+    // 2.7.0: once after VS Code opens several at a time (a restored session), not once per file.
+    vscode.workspace.onDidOpenTextDocument(document => (document.languageId === 'dtl' ? problems.scheduleRefreshAllDiagnostics(100) : problems.updateDiagnostics(document)))
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument(event => {
-      if (event.document.languageId === 'dtl') { problems.refreshAllDiagnostics(); }
+      // 2.7.0: once the typing pauses - checking every open timeline on each keystroke made typing lag.
+      if (event.document.languageId === 'dtl') { problems.scheduleRefreshAllDiagnostics(); }
       if (event.document.languageId === 'dch') { problems.updateDiagnostics(event.document); }
     })
   );
   context.subscriptions.push(
     vscode.workspace.onDidCloseTextDocument(document => {
-      if (document.languageId === 'dtl') { problems.refreshAllDiagnostics(); }
-      state.diagnosticCollection.delete(document.uri); // after: the re-check mustn't bring it back
+      if (document.languageId === 'dtl') { problems.scheduleRefreshAllDiagnostics(); } // only the open ones are re-checked: this one's problems stay gone
+      state.diagnosticCollection.delete(document.uri);
     })
   );
   context.subscriptions.push(vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: completion.provideTimelineCompletions },
@@ -277,6 +289,8 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('dtlReader.wordCountDetails', wordCount.showWordCountDetails),
     vscode.commands.registerCommand('dtlReader.pickNarrators', wordCount.pickNarrators),
+    vscode.commands.registerCommand('dtlReader.createSyntaxFile', () => require('./features/syntax-starter').createSyntaxFile()),
+    vscode.commands.registerCommand('dtlReader.updateTranslations', options => require('./translation/update').updateTranslations(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
     vscode.commands.registerCommand('dtlReader.pickWordCountTimelines', wordCount.pickGameTimelines)
   );
   context.subscriptions.push(
@@ -317,7 +331,7 @@ function activate(context) {
   refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
-  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths } };
+  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths, timings: () => require('./timings').lastTimings() } };
 }
 
 /** Nothing to clean up by hand: everything registered is in context.subscriptions. */

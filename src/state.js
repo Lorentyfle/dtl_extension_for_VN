@@ -124,6 +124,14 @@ const state = {
   cachedTimelineLines: new Map(),
 
   /**
+   * True once the project has been read (2.7.0): timelines are checked only
+   * from then on, when their tags, events and characters are known.
+   *
+   * @type {boolean}
+   */
+  projectReadOnce: false,
+
+  /**
    * Every string literal of the project's own scripts (`.gd` files outside
    * `res://addons/dialogic/`), so a label, character or portrait that a script
    * names - `Dialogic.start("chapter1", "intro")` - isn't reported unused.

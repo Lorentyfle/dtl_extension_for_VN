@@ -75,6 +75,8 @@ exports.prepare = root => {
   const at = (...parts) => path.join(root, ...parts);
   fs.mkdirSync(at('addons', 'dialogic_additions', 'IdAudio'), { recursive: true });
   fs.writeFileSync(at('addons', 'dialogic_additions', 'IdAudio', 'event_id_audio.gd'), EVENT.join('\n') + '\n');
+  // 2.7.0: an extension's own dtl_syntax.json, next to its script (in Dialogic's extensions folder).
+  fs.writeFileSync(at('addons', 'dialogic_additions', 'IdAudio', 'dtl_syntax.json'), JSON.stringify({ text_tags: { from_extension: { doc: 'Declared by the extension\'s own dtl_syntax.json.' } } }));
   fs.mkdirSync(at('addons', 'my_addon'), { recursive: true });
   fs.writeFileSync(at('addons', 'my_addon', 'dtl_syntax.json'), JSON.stringify(SYNTAX, null, '\t'));
   fs.mkdirSync(at('dialogic'), { recursive: true });

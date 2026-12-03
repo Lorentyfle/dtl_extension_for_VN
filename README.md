@@ -147,7 +147,7 @@ Many custom events take an id: an item, an achievement, a background. A JSON fil
 
 ## Teaching DTL Reader your addon's syntax
 
-Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`) tells the reader how to read those. Every part is optional:
+Most custom events are plain `[shortcodes]`, and DTL Reader reads them from their script, with nothing to add. Some addons go further: an event with a line of its own, `##` notes their tools read. A small `dtl_syntax.json` next to the addon (`res://addons/<addon>/dtl_syntax.json`), or next to a Dialogic extension in any subfolder of the extensions folder (`res://addons/dialogic_additions/<extension>/dtl_syntax.json`, or wherever `dialogic/extensions_folder` points), tells the reader how to read those. Every part is optional:
 
 | Part | What it is for |
 |---|---|
@@ -202,6 +202,8 @@ Dialogic skips every line starting with `#`, so tools often keep their notes the
 }
 ```
 
+A block's end tag can be written either way: `## @end_flashback` or `## @endflashback` both close `## @flashback`, whichever one `"block"` names (unless the other spelling is a tag of its own).
+
 ```
 ## @chapter 2 The city
 label city_gates (City gates)
@@ -219,6 +221,8 @@ Ada: I remember this street...
 | `show` | How a block looks: `fold`, `outline`, `gutter` (its colour), `background`, `faded`, `style`, `bar: false` |
 
 **Blocks** fold, show in the outline (nested as written), and get a bracket in the gutter beside their lines. Each nesting level has its own lane and line style (`dtlReader.blockBarStyle`). A block on its own has your theme's tag colour, and nested ones get one colour per tag. Its closing line says what it closes (`◂ @flashback (line 3)`). `dtlReader.commentTags` changes a tag's look, `dtlReader.blockArgumentsInBarColor` colours its arguments like its bar, and `dtlReader.blockBars` turns the bars off.
+
+**Starting one:** **DTL Reader: Create a dtl_syntax.json** writes a starter with an example of each part, in the folder you pick (an addon's, a Dialogic extension's, or a new one). The quick fix of an undescribed `## @tag` does the same.
 
 DTL Reader has one tag of its own: `## @not_dead`, for the dead-branch check (see [Error checking](#error-checking)).
 
@@ -311,6 +315,7 @@ To keep the language another extension gives `.tres` files instead, turn off `dt
 
   - A region folds, shows in the outline (regions inside regions are nested), and gets the bracket in the gutter.
   - `## @` suggests `region`, and inside a region `end_region Market day`, with the name already filled in (after `#`, press Ctrl+Space for `region` / `endregion`).
+  - Any closing spelling works: `end_region` or `endregion`, after `## @` or `#`.
   - The name on the closing line is optional; when it's there, it must be the open region's. A region left open, or a closing line with no region open, gets a warning (`dtlReader.diagnostics.regionBlock`).
   - Watch out: Dialogic turns every `#` line into a comment event. A region line between an `if` block and its `elif` / `else` cuts them apart, and the `else` would then run even after the `if` ran. DTL Reader points it out.
   - An addon can declare its own `region` (in its `dtl_syntax.json`): its rules then apply to `## @region`, while `#region` / `#endregion` stay the built-in reading aid.
@@ -377,6 +382,7 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | `.dch`: a character no timeline uses | hint |
 | `.dch`: a portrait no timeline uses, other than the default one (shown faded) | hint |
 | A `## @tag` no addon declares (only when some addon declares comment tags) | warning |
+| A `## @tag` while no `dtl_syntax.json` describes any tag (its quick fix creates a starter one) | hint |
 | A block tag never closed (when it must be), or an end tag closing nothing | error |
 | A comment tag above the wrong kind of line, or outside its block; a `#` line that cuts an `elif` / `else` off from its `if` | warning |
 | A region left open, a closing line naming another region, or one with no region open | warning |
@@ -421,6 +427,7 @@ DTL Reader works with the translation CSV files Dialogic generates (**Update CSV
 
 - **Hover a line's `#id:`** to see it in every language. Hover a character to see their translated names, and a glossary word in translation mode to see its translated entry.
 - **Translation View** - **DTL: Open Translation View**, or the globe button at the top right of a timeline, a character (`.dch`) or a glossary (`.tres`): for a timeline, the whole timeline as a translation sheet beside it, with each line's original text and an editable line for each language you pick (one or several, to translate or to compare). Type freely, then save with **Ctrl+S** to write every change into the CSV. Both editors scroll together; the view's own globe button changes its languages. From a `.dch` file it lists every character's name and nicknames, from a glossary every entry's name, alternatives, text and extra; from anywhere else, it asks what to translate - the characters, a glossary or any timeline.
+- **Update translations** - **DTL Reader: Update translations** (or the word count menu) does what Dialogic's **Update translations** button does, with Dialogic's own settings: a ` #id:` after each translatable line that has none (nothing else in the timeline changes, where Dialogic rewrites the whole file), the ids of the glossaries and their entries (with Dialogic's lookup entries for translated names) and of the characters, the CSV files of timelines, glossaries and character names rebuilt the same way (rows of lines that no longer exist are dropped, like Dialogic drops them), and the id counter in `project.godot`. A preview lists every change (each new id by line, each dropped row and whether it had translations) before you confirm. Close Godot first. When the translation settings changed since the last update, Dialogic erases every translation CSV and id and rebuilds them: the reader leaves that to Dialogic's button, unless `dtlReader.translation.dialogicLike` is on (then it does the same, the old CSVs going to the recycle bin; it also empties `dialogic/translation/locales`, as Dialogic does).
 - **Translation mode** - set `dtlReader.translation.language` (or run **DTL: Select Translation Language**): each translatable line shows its translation at its end, untranslated lines are marked, **DTL: Translate Line** (lightbulb or right-click) translates the current line, and **DTL: Go to Next Untranslated Line** finds the next one.
 
 ![The Translation View opened with the globe button, a translation typed and saved into the CSV with Ctrl+S](https://raw.githubusercontent.com/Lorentyfle/dtl_extension_for_VN/main/assets/translation_view.gif)
