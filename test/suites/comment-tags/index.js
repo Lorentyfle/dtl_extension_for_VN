@@ -78,6 +78,15 @@ exports.run = suite(async () => {
   const tail = reviewDiagnostics.filter(d => d.line >= 21);
   check('with an addon region: #region / #endregion keep the built-in one, and an addon end tag may repeat its id (no problem on lines 21-26)', tail.length === 0, tail);
 
+  // ---- 2.7.1: the bars are redrawn once the addons' syntax is read (they were first drawn before it)
+  const redrawn = [];
+  let foldsAsked = 0;
+  const foldListener = commentTags.foldingRangesChanged.event(() => { foldsAsked++; });
+  const realUpdate = commentTags.updateBlockDecorations;
+  commentTags.updateBlockDecorations = editor => { redrawn.push(editor.document.uri.fsPath); return realUpdate(editor); };
+  try { await require(require('path').resolve(__dirname, '../../../src/features/addon-syntax.js')).refreshAddonSyntax(); } finally { commentTags.updateBlockDecorations = realUpdate; foldListener.dispose(); }
+  check("reading the addons' syntax redraws the bars of the open timelines and has VS Code ask for the folds again", redrawn.includes(review.fsPath) && foldsAsked === 1, { redrawn, foldsAsked });
+
   // ---- 2.7.0: the other end spelling closes an addon block too
   const lenient = at('timelines', 'lenient.dtl');
   const lenientLines = (await vscode.workspace.openTextDocument(lenient)).getText().split(/\r?\n/);

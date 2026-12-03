@@ -461,6 +461,9 @@ function commentTagRoleRanges(lines) {
   return out;
 }
 
+/** Fired when the block tags change (the addons' syntax read): VS Code asks for the folds again. */
+const foldingRangesChanged = new vscode.EventEmitter();
+
 /**
  * Folding: the indentation folds VS Code would make (a folding provider
  * replaces them), plus each block tag's block.
@@ -1010,6 +1013,7 @@ Object.assign(module.exports, {
   commentTagRoleRanges,
   findCommentTagDiagnostics,
   provideFoldingRanges,
+  foldingRangesChanged,
   updateBlockDecorations,
   scheduleBlockDecorations,
   resetBlockDecorations,

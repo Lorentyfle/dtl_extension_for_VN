@@ -241,6 +241,12 @@ async function refreshAddonSyntax() {
   }
   require('./semantic-tokens').semanticTokensChanged.fire();
   vscode.window.visibleTextEditors.forEach(updateRoleDecorations);
+  // The block tags are known now: their bars and folds were first made before the project was read.
+  const commentTagsFeature = require('./comment-tags');
+  for (const editor of vscode.window.visibleTextEditors) {
+    try { commentTagsFeature.updateBlockDecorations(editor); } catch (error) { console.error('DTL Reader: block bars', error); }
+  }
+  commentTagsFeature.foldingRangesChanged.fire();
 }
 
 /**

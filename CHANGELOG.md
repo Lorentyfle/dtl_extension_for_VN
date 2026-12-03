@@ -3,6 +3,7 @@
 - **Folding a block keeps its closing line visible:** folding `## @machine X` (or a region) hides the lines inside it and leaves `## @end_machine` / `#endregion` showing under it, instead of hiding the closing line too. A label section inside a block folds up to that block's closing line, never past it.
 - **The name on a closing line is coloured** like the name on the opening line (`#endregion Stalls`, `## @end_machine Name`).
 - **Wrapped lines keep their block bars:** when VS Code wraps a long line, the side bars go on down its extra rows, at half opacity, instead of stopping after the first row.
+- **Block bars and folds show as soon as the project is read:** the bars and folds of an addon's block tags (`## @machine`, an addon's `## @region`) appeared only after the first edit, because they were made before the addon's `dtl_syntax.json` was read.
 
 ## [2.7.0]
 - **Block closings, less strict:** an end tag closes its block in either spelling, `end_x` or `endx` (`## @endmachine` closes `## @machine` even when the addon declares `end_machine`). Regions close with `## @end_region`, `## @endregion`, `#endregion` or `#end_region`.
