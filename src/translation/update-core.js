@@ -351,7 +351,13 @@ function planCsv(oldText, collected, originalLocale, parseCsv) {
   }
   result.text = written.map(godotCsvLine).join('');
   result.write = result.text !== oldText;
+  result.oldRows = old;
   return result;
+}
+
+/** A CSV's old rows by key, as csv_file.gd _init() reads them (old_lines). */
+function oldCsvRows(oldText, parseCsv) {
+  return oldText === null ? new Map() : planCsv(oldText, [['', '']], '', parseCsv).oldRows;
 }
 
 // =============================================================================
@@ -367,7 +373,7 @@ function planCsv(oldText, collected, originalLocale, parseCsv) {
  * @param {Map<string, string | null>} csvTexts - res:// path -> the CSV now (null: none)
  * @param {{isShortcode: (stripped: string) => boolean, idClosesShortcodes: boolean, parseCsv: (text: string) => string[][]}} options
  */
-function planUpdate(settings, timelines, csvTexts, options) {
+function planUpdate(settings, timelines, csvTexts, options, resources = {}) {
   let counter = settings.idCounter;
   const perProject = settings.fileMode !== FILE_MODE.PER_TIMELINE;
   const collectedByCsv = new Map();
@@ -381,6 +387,44 @@ function planUpdate(settings, timelines, csvTexts, options) {
     collectedByCsv.get(csvPath).push(...collected.rows);
     timelinePlans.push({ resPath: timeline.resPath, csvPath, edits: collected.edits, added: collected.added, skipped: collected.skipped });
   }
+  // Then the glossaries (in project.godot's list order), then the characters: the id counter goes on.
+  const extra = require('./update-resources');
+  const csvText = resPath => (csvTexts.has(resPath) ? csvTexts.get(resPath) : null);
+  const collect = (csvPath, rows) => {
+    if (!collectedByCsv.has(csvPath)) { collectedByCsv.set(csvPath, []); }
+    collectedByCsv.get(csvPath).push(...rows);
+  };
+  const errors = [];
+  const glossaryPlans = [];
+  const glossaries = resources.glossaries || [];
+  const latestGlossary = new Map(); // a glossary listed twice: Dialogic's second pass sees the ids of the first
+  for (const glossary of glossaries) {
+    const csvPath = extra.glossaryCsvPathOf(glossary.resPath, settings, glossaries[0].resPath);
+    const input = latestGlossary.has(glossary.resPath) ? latestGlossary.get(glossary.resPath) : glossary.text;
+    let collected;
+    try { collected = extra.collectGlossary(input, counter, settings.addSeparator); } catch (error) {
+      errors.push(`${glossary.resPath} could not be read (${error.message})`);
+      continue;
+    }
+    counter = collected.counter;
+    // Per timeline, Dialogic writes the glossary's CSV again on the second pass: only that pass's rows.
+    if (!perProject && latestGlossary.has(glossary.resPath)) { collectedByCsv.set(csvPath, []); }
+    collect(csvPath, collected.rows);
+    const keys = extra.glossaryTranslationKeys(collected.glossaryId, collectedByCsv.get(csvPath), oldCsvRows(csvText(csvPath), options.parseCsv).values());
+    const text = extra.glossaryText(input, collected, keys);
+    latestGlossary.set(glossary.resPath, text);
+    glossaryPlans.push({ resPath: glossary.resPath, csvPath, newIds: collected.newIds, skipped: collected.skipped, aliasesAdded: collected.aliasesAdded, text, write: text !== glossary.text });
+  }
+  let characterPlans = [];
+  let characterDuplicates = [];
+  if (resources.characters) {
+    const collected = extra.collectCharacters(resources.characters, counter, settings.addSeparator);
+    counter = collected.counter;
+    collected.skipped.forEach(item => errors.push(`${item.resPath} could not be read (${item.reason})`));
+    collect(extra.characterCsvPath(settings), collected.rows);
+    characterPlans = collected.plans;
+    characterDuplicates = collected.duplicates;
+  }
   const csvPlans = [];
   for (const [resPath, rows] of collectedByCsv) {
     const text = csvTexts.has(resPath) ? csvTexts.get(resPath) : null;
@@ -389,7 +433,7 @@ function planUpdate(settings, timelines, csvTexts, options) {
     const sharedBy = timelinePlans.filter(timeline => timeline.csvPath === resPath).map(timeline => timeline.resPath);
     csvPlans.push({ resPath, sharedBy: !perProject && sharedBy.length > 1 ? sharedBy : [], ...planCsv(text, rows, settings.originalLocale, options.parseCsv) });
   }
-  return { settings, timelines: timelinePlans, csvs: csvPlans, counterBefore: settings.idCounter, counterAfter: counter };
+  return { settings, timelines: timelinePlans, glossaries: glossaryPlans, characters: characterPlans, characterDuplicates, csvs: csvPlans, errors, counterBefore: settings.idCounter, counterAfter: counter };
 }
 
 /**
@@ -415,9 +459,21 @@ function applyEdits(text, edits) {
  * @returns {string | null} null when there is no [dialogic] section
  */
 function setDialogicSettings(text, settings) {
+  return setSectionSettings(text, 'dialogic', settings);
+}
+
+/**
+ * project.godot with settings of one section set (raw values); see setDialogicSettings.
+ *
+ * @param {string} text
+ * @param {string} sectionName - e.g. "internationalization"
+ * @param {Map<string, string>} settings
+ * @returns {string | null} null when there is no such section
+ */
+function setSectionSettings(text, sectionName, settings) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
-  const section = lines.findIndex(line => line.trim() === '[dialogic]');
+  const section = lines.findIndex(line => line.trim() === `[${sectionName}]`);
   if (section === -1) { return null; }
   let end = lines.findIndex((line, index) => index > section && /^\[[^\]]+\]\s*$/.test(line));
   if (end === -1) { end = lines.length; }
@@ -446,4 +502,7 @@ module.exports = {
   planUpdate,
   applyEdits,
   setDialogicSettings,
+  setSectionSettings,
+  oldCsvRows,
+  readProjectValues,
 };

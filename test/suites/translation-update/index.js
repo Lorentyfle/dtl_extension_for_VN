@@ -106,6 +106,64 @@ exports.run = suite(async () => {
   const preview = require(path.resolve(__dirname, '../../../src/translation/update.js')).previewText(plan, { dialogicLike: false, projectChanges: [] });
   check('the preview names the dropped row, its translations and the skipped lines', preview.includes('dropped `Text/zz/text` - had translations: fr') && preview.includes('line 10: NOT given an id') && preview.includes('line 6: NOT given an id'), preview.slice(0, 400));
   check('a custom event line ([screen_shake ...], from the project\'s addon) gets no id: the project is read first', !/\[screen_shake[^\n]*#id:/.test(read('timelines', 'test_timeline.dtl')) && read('timelines', 'test_timeline.dtl').includes('[screen_shake'));
+  // ---- M6b: the glossary (its ids were there) and the characters (three new ids, after the timelines')
+  const glossary = read('glossaries', 'world_glossary.tres');
+  check('glossary: Dialogic\'s Glossary/... alias entries added', ['"Glossary/g1/e1/name": "Mana"', '"Glossary/g1/e1/alternatives": "Mana"', '"Glossary/g1/e2/name": "Test Room"', '"Glossary/g1/e2/alternatives": "Test Room"'].every(line => glossary.includes(line)), glossary);
+  check('glossary: _translation_keys from the rows and the CSV', /_translation_keys = \{\n"Mana": "Glossary\/g1\/e1\/name",\n"MP": "Glossary\/g1\/e1\/alternatives",\n"Test Room": "Glossary\/g1\/e2\/name"\n\}/.test(glossary), glossary.slice(glossary.indexOf('_translation_keys')));
+  check('glossary: still readable as Godot text, ids kept', (() => { try { const props = require(path.resolve(__dirname, '../../../src/godot/variant-text.js')).resourceProperties(glossary); return props.properties.get('_translation_id').value.value === 'g1' && props.properties.get('entries').value.entries.length === 7; } catch (error) { return false; } })());
+  const glossaryCsv = read('translations', 'dialogic_world_glossary_translation.csv');
+  check('glossary CSV: its rows in Dialogic\'s order (name, alternatives, text, extra, then the rest)', glossaryCsv === [
+    'keys,en',
+    'Glossary/g1/e1/name,Mana',
+    'Glossary/g1/e1/alternatives,MP',
+    'Glossary/g1/e1/text,The magical energy every spell consumes.',
+    'Glossary/g1/e1/extra,Regenerates slowly over time.',
+    'Glossary/g1/e1/title,Mana',
+    'Glossary/g1/e2/name,Test Room',
+    'Glossary/g1/e2/alternatives,',
+    'Glossary/g1/e2/text,The fake Godot project DTL Reader is tested in.',
+    'Glossary/g1/e2/title,The Test Room',
+    '',
+  ].join('\n'), glossaryCsv);
+  const [idJohn, idThree, idTwo] = [plan.counterAfter - 2, plan.counterAfter - 1, plan.counterAfter].map(counter => counter.toString(16));
+  check('characters: a new id in each one without (Godot\'s order), the one with c1 untouched', read('characters', 'JohnSmith.dch').includes(`&"display_name": "John Smith",\n&"_translation_id": "${idJohn}"`) && read('characters', 'Test Character3.dch').includes(`"_translation_id": "${idThree}"`) && read('characters', 'TestCharacter2.dch').includes(`"_translation_id": "${idTwo}"`) && read('characters', 'TestCharacter.dch').includes('&"_translation_id": "c1"'), read('characters', 'JohnSmith.dch').slice(0, 120));
+  const characterCsv = read('translations', 'dialogic_character_translations.csv');
+  check('character CSV: every character, the French kept, nicknames joined by ","', characterCsv === [
+    'keys,en,fr',
+    `Character/${idJohn}/name,John Smith,`,
+    `Character/${idThree}/name,TestCharacter,`,
+    'Character/c1/name,Super John,Super Jean',
+    'Character/c1/nicknames,"X,John 2","X, Jean 2"',
+    `Character/${idTwo}/name,TestCharacter,`,
+    '',
+  ].join('\n'), characterCsv);
+  const nested = require(path.resolve(__dirname, '../../../src/translation/update-resources.js')).collectGlossary('[resource]\nentries = {\n"A": {\n"name": "A"\n},\n"Glossary/old": "A"\n}\n', 16, false);
+  check('a glossary without ids: the glossary first, then each entry, then their alias entries', nested.glossaryId === '11' && nested.newIds.map(item => item.id).join() === '11,12' && nested.aliasesAdded === 1, nested.newIds);
+  const resources = require(path.resolve(__dirname, '../../../src/translation/update-resources.js'));
+  const variantText = require(path.resolve(__dirname, '../../../src/godot/variant-text.js'));
+  // get_entry(name): the id goes on the entry the NAME leads to; a name leading nowhere: a new id, no edit.
+  const keyedText = '[resource]\nentries = {\n"K": {\n"name": "A"\n},\n"A": {\n"name": "B"\n}\n}\n';
+  const keyed = resources.collectGlossary(keyedText, 16, false);
+  const keyedEdited = variantText.applyTextEdits(keyedText, keyed.edits);
+  check('glossary: an entry keyed apart from its name - its id goes on the entry its name leads to (get_entry)', keyed.rows[0][0] === 'Glossary/11/12/name' && keyed.rows[1][0] === 'Glossary/11/13/name' && keyedEdited.includes('"name": "B",\n"_translation_id": "12"') && (keyedEdited.match(/_translation_id/g) || []).length === 1, [keyed.rows, keyedEdited]);
+  const aliased = resources.collectGlossary('[resource]\nentries = {\n"A": {\n"name": "M"\n},\n"M": "A"\n}\n', 16, false);
+  check('glossary: a name leading to an alias string follows it once', aliased.rows[0][0] === 'Glossary/11/12/name' && aliased.newIds.length === 2, aliased.newIds);
+  let noName = '';
+  try { resources.collectGlossary('[resource]\nentries = {\n"A": {\n"text": "x"\n}\n}\n', 16, false); } catch (error) { noName = error.message; }
+  check('glossary: an entry with no name refuses the update (Dialogic stops on it)', /has no "name"/.test(noName), noName);
+  const typed = resources.collectGlossary('[resource]\nentries = {\n"A": {\n"name": "A",\n"text": &"skipped",\n"alternatives": PackedStringArray("x"),\n"extra": Array[String](["e1", "e2"])\n}\n}\n', 16, false);
+  check('glossary: a StringName and a PackedStringArray are left out (not String / Array for Dialogic), Array[String] kept', typed.rows.length === 2 && typed.rows[1].join('|') === 'Glossary/11/12/extra|e1 ,e2', typed.rows);
+  const nick = resources.readCharacter('{\n"display_name": "N",\n"nicknames": PackedStringArray("a", "b")\n}');
+  check('character: PackedStringArray nicknames still read (the property is a typed Array)', nick.nicknames.join() === 'a,b', nick.nicknames);
+  const twiceGlossary = { resPath: 'res://g.tres', text: '[resource]\nentries = {\n"A": {\n"name": "A"\n}\n}\n' };
+  const twice = core.planUpdate(core.readTranslationSettings('[dialogic]\n'), [], new Map(), { parseCsv }, { glossaries: [twiceGlossary, twiceGlossary], characters: [] });
+  check('a glossary listed twice: the second pass sees the first pass\'s ids (no id given twice)', twice.counterAfter === 18 && twice.glossaries[1].newIds.length === 0 && twice.glossaries[1].text === twice.glossaries[0].text, [twice.counterAfter, twice.errors]);
+  const twicePerTimeline = core.planUpdate(core.readTranslationSettings('[dialogic]\ntranslation/file_mode=1\n'), [], new Map(), { parseCsv }, { glossaries: [twiceGlossary, twiceGlossary], characters: [] });
+  check('per timeline, a glossary listed twice: its CSV holds one pass\'s rows (Dialogic writes it again)', twicePerTimeline.csvs.some(csv => csv.text === 'keys,en\nGlossary/11/12/name,A\n'), twicePerTimeline.csvs.map(csv => csv.text));
+  const odd = resources.collectGlossary('[resource]\nentries = {\n"A": {\n"constructor": "c",\n"name": "A"\n}\n}\n', 16, false);
+  check('glossary: an entry key named like an Object property (constructor) sorts after the known keys', odd.rows.map(row => row[0].split('/').pop()).join() === 'name,constructor', odd.rows);
+  const numbers = variantText.parseVariant('[-inf, nan, "a' + BS + 'bb' + BS + 'f"]', 0);
+  check('variant text: -inf and nan read, \\b and \\f decoded', numbers.items.length === 3 && numbers.items[2].value === 'a\bb\f', numbers.items);
   check('the other timelines got their own CSV',fs.existsSync(file('translations', 'dialogic_chapter2_translation.csv')));
   const projectText = read('project.godot');
   check('project.godot: the id counter raised to the last id given', new RegExp(`^translation/id_counter=${plan.counterAfter}$`, 'm').test(projectText) && plan.counterAfter >= 46, plan.counterAfter);
@@ -147,5 +205,23 @@ exports.run = suite(async () => {
   const like = await vscode.commands.executeCommand('dtlReader.updateTranslations', { confirm: true });
   const likeProject = read('project.godot');
   check('dialogicLike: translation/locales emptied, the new line got the next id', !!like && /^translation\/locales=\[\]$/m.test(likeProject) && read('aaa_tu', 'tu_new.dtl').includes(`One more line #id:${(plan.counterAfter + 1).toString(16)}`), like && like.counterAfter);
+
+  // ---- dialogicLike + the settings changed: Dialogic's erase, then the rebuild
+  check('(an unused per-project CSV is there before)', fs.existsSync(file('translations', 'dialogic_timeline_translations.csv')));
+  fs.writeFileSync(file('project.godot'), likeProject.replace('translation/intern/save_mode=0', 'translation/intern/save_mode=1'));
+  const rebuilt = await vscode.commands.executeCommand('dtlReader.updateTranslations', { confirm: true, useTrash: false });
+  const rebuiltProject = read('project.godot');
+  check('erase and rebuild ran', !!rebuilt && !!rebuilt.erase, rebuilt && rebuilt.errors);
+  if (rebuilt && rebuilt.erase) {
+    check('every dialogic_*.csv erased (the unused ones gone)', !fs.existsSync(file('translations', 'dialogic_timeline_translations.csv')) && !fs.existsSync(file('translations', 'dialogic_glossary_translations.csv')) && rebuilt.erase.csvs.includes('res://translations/dialogic_tu_new_translation.csv'), rebuilt.erase.csvs);
+    check('ids given again from 16: the first event is #id:11', read('aaa_tu', 'tu_new.dtl').split('\n')[0] === 'label tu_start (The Start) #id:11' && !read('aaa_tu', 'tu_new.dtl').includes('#id:aa'));
+    check('the rebuilt CSV has no old translations', !read('translations', 'dialogic_tu_new_translation.csv').includes('Ligne'));
+    const rebuiltGlossary = read('glossaries', 'world_glossary.tres');
+    check('the glossary: new ids, no old alias entries', !rebuiltGlossary.includes('Glossary/g1/') && !/_translation_id = "g1"/.test(rebuiltGlossary) && /"Glossary\/[0-9a-f]+\/[0-9a-f]+\/name": "Mana"/.test(rebuiltGlossary), rebuiltGlossary.slice(0, 600));
+    check('the characters: new ids', !read('characters', 'TestCharacter.dch').includes('"c1"'));
+    check('project.godot: the counter and the current settings noted', new RegExp(`^translation/id_counter=${rebuilt.counterAfter}$`, 'm').test(rebuiltProject) && /^translation\/intern\/save_mode=0$/m.test(rebuiltProject));
+    const afterRebuild = await vscode.commands.executeCommand('dtlReader.updateTranslations', { confirm: true });
+    check('an update after the rebuild changes nothing', !!afterRebuild && !afterRebuild.erase && afterRebuild.csvs.every(item => !item.write) && afterRebuild.glossaries.every(item => !item.write) && afterRebuild.characters.every(item => !item.newId), afterRebuild && afterRebuild.csvs.filter(item => item.write).map(item => item.resPath));
+  }
   await vscode.workspace.getConfiguration('dtlReader').update('translation.dialogicLike', undefined, vscode.ConfigurationTarget.Workspace);
 });
