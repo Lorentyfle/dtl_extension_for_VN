@@ -51,6 +51,8 @@ function previewCommandUri(character, mood, extraData) {
 
 /** Links on every extra_data value of a join / update line (Ctrl+click: the preview). */
 function provideDocumentLinks(document) {
+  // Off: no link, so no underline (VS Code underlines every link); the value's hover keeps a Preview link.
+  if (vscode.workspace.getConfiguration('dtlReader', document.uri).get('portraitPreview.extraDataLinks') === false) { return []; }
   const links = [];
   for (let line = 0; line < document.lineCount; line++) {
     const text = document.lineAt(line).text;
@@ -76,6 +78,17 @@ function previewHoverLink(characterName, mood, lineText) {
   return `[Preview this portrait${extraData ? ' with this extra data' : ''}](${previewCommandLink(characterName, mood, extraData)})`;
 }
 
+/**
+ * The Preview link for the extra_data value under the cursor (its hover), or
+ * null when the cursor isn't in a join / update line's extra_data value.
+ */
+function previewLinkForExtraData(lineText, character) {
+  const found = portraitLineAt(lineText);
+  if (!found || found.extraData === null || character < found.extraStart || character > found.extraEnd) { return null; }
+  const link = previewHoverLink(found.character, found.mood, lineText);
+  return link ? { link, range: { start: found.extraStart, end: found.extraEnd } } : null;
+}
+
 /** The command: the character's .dch found, the preview opened beside (focus stays in the timeline). */
 async function previewFromTimeline(context, request) {
   const asked = request && typeof request === 'object' ? request : {};
@@ -88,4 +101,4 @@ async function previewFromTimeline(context, request) {
   await require('../dch/preview/panel').showPortraitPreview(context, project.resolveResourcePath(resPath), { portrait, extraData: asked.extraData || '' });
 }
 
-module.exports = { COMMAND, portraitLineAt, previewCommandLink, previewCommandUri, provideDocumentLinks, previewHoverLink, previewFromTimeline };
+module.exports = { COMMAND, portraitLineAt, previewCommandLink, previewCommandUri, provideDocumentLinks, previewHoverLink, previewLinkForExtraData, previewFromTimeline };

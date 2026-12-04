@@ -1699,6 +1699,13 @@
             "scope": "resource",
             "markdownDescription": "The viewer files the preview's **Viewer** button always suggests, separated by `,` (e.g. `res://editor/em2_portrait_viewer.js, res://editor/my_test_viewer.js`). A file picked with **Choose a .js viewer file...** is added here.",
             "order": 2
+          },
+          "dtlReader.portraitPreview.extraDataLinks": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "markdownDescription": "In a timeline, make the value of `extra_data=\"...\"` (join / update) a link: **Ctrl+click** opens the portrait preview with it. VS Code underlines every link and an extension can't change that: turn this off for no underline (and no Ctrl+click); the hover of the value keeps a **Preview this portrait** link either way.",
+            "order": 3
           }
         }
       },

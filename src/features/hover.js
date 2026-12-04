@@ -227,8 +227,20 @@ function provideTimelineHover(document, position) {
     }
   }
   const layerHit = timelineMoods.findLayerDocumentationAtPosition(line, position.character);
+  // 2.8.0: in an extra_data value, a link that opens the preview with it (also when the value isn't a link).
+  const portraitLinks = require('../timeline/portrait-links');
+  const extraPreview = portraitLinks.previewLinkForExtraData(line, position.character);
   if (layerHit) {
+    if (extraPreview) {
+      layerHit.markdown.appendMarkdown(`\n\n${extraPreview.link}`);
+      layerHit.markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+    }
     return new vscode.Hover(layerHit.markdown, new vscode.Range(position.line, layerHit.range.start, position.line, layerHit.range.end));
+  }
+  if (extraPreview) {
+    const markdown = new vscode.MarkdownString(extraPreview.link);
+    markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+    return new vscode.Hover(markdown, new vscode.Range(position.line, extraPreview.range.start, position.line, extraPreview.range.end));
   }
   // -------------------------------------------------------------------
   // Labels - on `label NAME` or `jump NAME`

@@ -328,6 +328,22 @@ exports.run = suite(async () => {
   const layerHovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', timeline.document.uri, new vscode.Position(0, faceColumn));
   const layerText = (layerHovers || []).map(hover => hover.contents.map(content => content.value || String(content)).join('\n')).join('\n');
   check('the layer hover inside extra_data is still there with the link ("Faces": a layer of Princess\'s portrait)', /Faces\*\* _\(.*layer of Princess's "Layered" portrait/.test(layerText), layerText);
+  check('...with the "Preview this portrait" link in it', layerText.includes('Preview this portrait with this extra data](command:'), layerText);
+  const hideColumn = timeline.document.lineAt(1).text.indexOf('hide Body') + 1;
+  const plainHovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', timeline.document.uri, new vscode.Position(1, hideColumn));
+  const plainText = (plainHovers || []).map(hover => hover.contents.map(content => content.value || String(content)).join('\n')).join('\n');
+  check('an extra_data value without a layer description ("hide Body"): a hover with the Preview link', plainText.includes('Preview this portrait with this extra data](command:'), plainText);
+  // The link (and its underline) turned off: no link, the hover link stays.
+  try {
+    await vscode.workspace.getConfiguration('dtlReader').update('portraitPreview.extraDataLinks', false, vscode.ConfigurationTarget.Workspace);
+    const noLinks = await vscode.commands.executeCommand('vscode.executeLinkProvider', timeline.document.uri);
+    check('dtlReader.portraitPreview.extraDataLinks off: no extra_data link (no underline)', !(noLinks || []).some(candidate => candidate.target && candidate.target.scheme === 'command'), (noLinks || []).map(candidate => String(candidate.target)));
+    const offHovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', timeline.document.uri, new vscode.Position(1, hideColumn));
+    const offText = (offHovers || []).map(hover => hover.contents.map(content => content.value || String(content)).join('\n')).join('\n');
+    check('...and the hover keeps the Preview link', offText.includes('Preview this portrait with this extra data](command:'), offText);
+  } finally {
+    await vscode.workspace.getConfiguration('dtlReader').update('portraitPreview.extraDataLinks', undefined, vscode.ConfigurationTarget.Workspace);
+  }
 
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await sleep(300);

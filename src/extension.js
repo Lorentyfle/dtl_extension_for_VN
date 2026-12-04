@@ -203,7 +203,17 @@ function activate(context) {
     vscode.commands.registerCommand('dtlReader.previewPortraits', uri => require('./dch/preview/panel').showPortraitPreview(context, uri)),
     // 2.8.0: from a timeline: Ctrl+click on extra_data="...", or a mood's hover link, opens the preview on that portrait.
     vscode.commands.registerCommand('dtlReader.previewPortraitFromTimeline', request => require('./timeline/portrait-links').previewFromTimeline(context, request)),
-    vscode.languages.registerDocumentLinkProvider('dtl', { provideDocumentLinks: document => require('./timeline/portrait-links').provideDocumentLinks(document) }),
+    // Registered again when dtlReader.portraitPreview.extraDataLinks changes: open timelines lose / get their links at once.
+    (() => {
+      const provider = { provideDocumentLinks: document => require('./timeline/portrait-links').provideDocumentLinks(document) };
+      let registration = vscode.languages.registerDocumentLinkProvider('dtl', provider);
+      const listener = vscode.workspace.onDidChangeConfiguration(event => {
+        if (!event.affectsConfiguration('dtlReader.portraitPreview.extraDataLinks')) { return; }
+        registration.dispose();
+        registration = vscode.languages.registerDocumentLinkProvider('dtl', provider);
+      });
+      return { dispose: () => { listener.dispose(); registration.dispose(); } };
+    })(),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
