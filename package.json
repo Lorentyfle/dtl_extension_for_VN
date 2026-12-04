@@ -1301,6 +1301,106 @@
             "description": "A .dch portrait `scene` that doesn't exist in the project.",
             "order": 10
           },
+          "dtlReader.diagnostics.dchSyntax": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A .dch Godot can't read (str_to_var()): a broken bracket, quote or comma, an unknown word or type. The character doesn't load.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchMissingFile": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A .dch export override naming a res:// file that doesn't exist (the `image` of a portrait...).",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchExportOverride": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch export override the portrait's scene has no `@export` variable for, a value of the wrong type, or one that isn't text as Dialogic stores it.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchStyle": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch `custom_info` > `style` that isn't one of the project's styles.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchSoundMood": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch portrait `sound_mood` (or `sound_mood_default`) that isn't one of the character's sound moods.",
+            "order": 10
+          },
           "dtlReader.diagnostics.unreachableCode": {
             "type": "string",
             "enum": [

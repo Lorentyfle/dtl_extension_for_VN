@@ -30,6 +30,10 @@ const DEFAULT_AUDIO_VARIABLES = { ...(events.DTL_ENTRIES.find(entry => entry.nam
 let projectAnimations = null;
 /** The project's style names (dialogic/layout/style_list), or null when unknown. @type {Set<string> | null} */
 let projectStyles = null;
+/** Dialogic's own scene for portraits without a scene. */
+const DIALOGIC_DEFAULT_PORTRAIT_SCENE = 'res://addons/dialogic/Modules/Character/default_portrait.tscn';
+/** The scene of portraits without their own: project.godot dialogic/portraits/default_portrait, else Dialogic's. */
+let defaultPortraitScenePath = DIALOGIC_DEFAULT_PORTRAIT_SCENE;
 
 /** A name as Dialogic shows it: DialogicUtil.pretty_name() ("fade cross" -> "Fade Cross"). */
 const prettyName = name => name.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
@@ -89,6 +93,10 @@ async function refreshDialogicProjectData(dialogicSection) {
     replace(events.DTL_ANIMATION_UPDATE, DEFAULT_ANIMATIONS.update);
     replace(events.DTL_ANIMATION_CROSSFADE, DEFAULT_ANIMATIONS.crossfade);
   }
+
+  // ---- the scene of portraits without their own (Settings > Portraits, character_editor.gd def_portrait_path)
+  const defaultScene = dialogicSection.match(/(?:^|\n)portraits\/default_portrait\s*=\s*"([^"]*)"/);
+  defaultPortraitScenePath = defaultScene && defaultScene[1] ? defaultScene[1] : DIALOGIC_DEFAULT_PORTRAIT_SCENE;
 
   // ---- styles (Modules/Style/DialogicStylesUtil.gd: each style resource's name)
   projectStyles = null;
@@ -178,4 +186,6 @@ Object.assign(module.exports, {
   animationExists,
   styleExists,
   prettyName,
+  defaultPortraitScene: () => defaultPortraitScenePath,
+  DIALOGIC_DEFAULT_PORTRAIT_SCENE,
 });

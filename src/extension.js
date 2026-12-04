@@ -93,18 +93,26 @@ function activate(context) {
   // refresh is simple and cheap enough to just re-run on any of them
   // changing, rather than tracking per-character invalidation by hand.
   const moodWatcher = vscode.workspace.createFileSystemWatcher('**/*.{dch,tscn}');
-  moodWatcher.onDidChange(project.scheduleProjectRefresh);
-  moodWatcher.onDidCreate(project.scheduleProjectRefresh);
-  moodWatcher.onDidDelete(project.scheduleProjectRefresh);
+  // 2.8.0: a scene changed: the portraits' export overrides are checked against it again.
+  const sceneChanged = uri => { if (/\.tscn$/i.test(uri.path)) { require('./dch/checks').clearSceneExportsCache(); } project.scheduleProjectRefresh(); };
+  moodWatcher.onDidChange(sceneChanged);
+  moodWatcher.onDidCreate(sceneChanged);
+  moodWatcher.onDidDelete(sceneChanged);
   context.subscriptions.push(moodWatcher);
   // Scripts: an autoload's (the do/if/elif Global.member autocomplete and
   // hover) or a custom event's re-reads the project; any other one only its
   // string literals (a label or character a script names isn't "unused").
   // A script created or deleted may be a new autoload: the project is re-read.
   const scriptWatcher = vscode.workspace.createFileSystemWatcher('**/*.gd');
-  scriptWatcher.onDidChange(project.onScriptChanged);
-  scriptWatcher.onDidCreate(project.scheduleProjectRefresh);
-  scriptWatcher.onDidDelete(project.scheduleProjectRefresh);
+  scriptWatcher.onDidChange(uri => {
+    project.onScriptChanged(uri);
+    // 2.8.0: a portrait scene's script may have changed its @export variables.
+    require('./dch/checks').clearSceneExportsCache();
+    vscode.workspace.textDocuments.filter(document => document.languageId === 'dch').forEach(problems.updateDiagnostics);
+  });
+  const scriptAddedOrRemoved = () => { require('./dch/checks').clearSceneExportsCache(); project.scheduleProjectRefresh(); };
+  scriptWatcher.onDidCreate(scriptAddedOrRemoved);
+  scriptWatcher.onDidDelete(scriptAddedOrRemoved);
   context.subscriptions.push(scriptWatcher);
   // Timelines feed cross-timeline `jump Timeline/label` - re-read their
   // labels when one changes on disk, then re-check every open timeline.
