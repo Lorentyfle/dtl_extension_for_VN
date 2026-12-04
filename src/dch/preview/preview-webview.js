@@ -24,7 +24,9 @@
     viewerValues: saved.viewerValues || {}, // scene -> {control id: value}
   };
   const $ = id => document.getElementById(id);
-  const sizes = new Map(); // picture uri -> [w, h] | null
+  const sizes = new Map();    // picture uri -> [w, h] | null
+  const sources = new Map();  // picture uri -> the address that loaded (a retry's)
+  const failedAt = new Map(); // picture uri -> when it last failed
   let message = null;
   let mirror = false;
   let viewer = null;
@@ -47,15 +49,28 @@
     if (message) { render(); }
   });
 
-  /** Every picture measured (an image that fails to load counts as unshowable). */
+  /**
+   * Measures the pictures. A load that fails is tried twice more (right after VS
+   * Code reloads the page, e.g. a viewer picked, a load can fail); the address
+   * that worked is the one drawn. first: the pictures never measured (waited
+   * for). again: the ones that failed before, tried in the background at most
+   * every 2 s (typing never waits on a broken picture); true when one now loads.
+   */
   function measure(pictures) {
-    const waiting = Object.values(pictures).filter(uri => uri && !sizes.has(uri));
-    return Promise.all(waiting.map(uri => new Promise(resolve => {
+    const load = (uri, attempt) => new Promise(resolve => {
+      const src = attempt === 0 ? uri : `${uri}${uri.includes('?') ? '&' : '?'}retry=${attempt}`;
       const image = new Image();
-      image.onload = () => { sizes.set(uri, [image.naturalWidth, image.naturalHeight]); resolve(); };
-      image.onerror = () => { sizes.set(uri, null); resolve(); };
-      image.src = uri;
-    })));
+      image.onload = () => { sources.set(uri, src); resolve([image.naturalWidth, image.naturalHeight]); };
+      image.onerror = () => (attempt < 2 ? setTimeout(() => load(uri, attempt + 1).then(resolve), 300 * (attempt + 1)) : resolve(null));
+      image.src = src;
+    });
+    const store = uri => size => { sizes.set(uri, size); if (size === null) { failedAt.set(uri, Date.now()); } return size !== null; };
+    const uris = [...new Set(Object.values(pictures).filter(Boolean))];
+    const first = Promise.all(uris.filter(uri => !sizes.has(uri)).map(uri => load(uri, 0).then(store(uri))));
+    const retry = uris.filter(uri => sizes.get(uri) === null && Date.now() - (failedAt.get(uri) || 0) > 2000);
+    retry.forEach(uri => failedAt.set(uri, Date.now()));
+    const again = Promise.all(retry.map(uri => load(uri, 0).then(store(uri)))).then(loaded => loaded.some(Boolean));
+    return { first, again };
   }
 
   /** The custom viewer's lists for this portrait (null: it doesn't apply). */
@@ -118,6 +133,7 @@
     }
     select.disabled = !message || !message.portraits;
     $('scene').textContent = message && message.scene ? `${message.scene}${message.kind ? `  -  ${{ default: 'default portrait', layered: 'layered portrait', custom: 'custom scene' }[message.kind]}` : ''}` : '';
+    $('viewerPick').textContent = `Viewer: ${message && message.viewer ? message.viewer : 'Dialogic'}`;
     $('fit').checked = ui.fit;
     $('mirror').checked = mirror;
 
@@ -157,7 +173,7 @@
       root.style.transform = `translate(${place.x}px, ${place.y}px) scale(${place.scale})`;
       for (const draw of drawn.draws) {
         const image = document.createElement('img');
-        image.src = pictureOf(draw.texture);
+        image.src = sources.get(pictureOf(draw.texture)) || pictureOf(draw.texture);
         image.title = draw.path || '(root)';
         const flip = draw.flipH || draw.flipV ? `scale(${draw.flipH ? -1 : 1}, ${draw.flipV ? -1 : 1})` : '';
         if (draw.source) {
@@ -198,7 +214,11 @@
       item.textContent = note;
       $('notes').appendChild(item);
     }
-    vscode.postMessage({ type: 'drawn', portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
+    // Pictures that really take room on screen (a page style shrinking them to nothing would show here).
+    const onScreen = [...root.querySelectorAll('img')].filter(image => { const box = image.getBoundingClientRect(); return box.width > 0 && box.height > 0; }).length;
+    // Pictures laid out smaller than the size given them (squashed by a page style: offsetWidth ignores the zoom).
+    const squashed = [...root.querySelectorAll('img')].filter(image => image.offsetWidth + 1 < parseFloat(image.style.width) || image.offsetHeight + 1 < parseFloat(image.style.height)).length;
+    vscode.postMessage({ type: 'drawn', onScreen, squashed, portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
   }
 
   /** The scene's nodes, indented, each with a box to show or hide it here. */
@@ -232,13 +252,18 @@
   window.addEventListener('message', async event => {
     if (!event.data || event.data.type !== 'show') { return; }
     const before = message;
-    message = event.data;
+    const mine = event.data;
+    message = mine;
     // The mirror box follows the portrait's mirror: another portrait, or its "mirror" edited.
     if (!before || message.portrait !== before.portrait || message.scene !== before.scene || message.mirror !== before.mirror) { mirror = !!message.mirror; }
-    await measure(message.pictures || {});
+    const measuring = measure(message.pictures || {});
+    await measuring.first;
+    if (message !== mine) { return; } // a newer update came meanwhile: it draws
     render();
+    if (await measuring.again && message === mine) { render(); }
   });
   $('portrait').addEventListener('change', event => vscode.postMessage({ type: 'portrait', name: event.target.value }));
+  $('viewerPick').addEventListener('click', () => vscode.postMessage({ type: 'pickViewer' }));
   $('fit').addEventListener('change', event => { ui.fit = event.target.checked; save(); render(); });
   $('mirror').addEventListener('change', event => { mirror = event.target.checked; render(); });
   const extra = $('extra');

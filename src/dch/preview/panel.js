@@ -108,6 +108,7 @@ async function update() {
     message = { type: 'show', title: 'Portrait preview', notes: [`The preview failed: ${error && error.message ? error.message : error}`] };
   }
   if (preview !== current || sequence !== current.sequence) { return; }
+  message.viewer = current.viewerName || null; // every message: the Viewer button keeps its name on any screen
   current.last = message;
   current.panel.title = `Portrait: ${message.portrait || message.title}`;
   current.panel.webview.postMessage(message);
@@ -148,7 +149,9 @@ async function viewerFile(scope) {
   return { uri: target, target, name: target.path.split('/').pop(), note: null };
 }
 
-function webviewHtml(webview, extensionUri, viewer) {
+const escapeHtml = text => String(text).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+
+function webviewHtml(webview, extensionUri, viewer, viewerName) {
   const nonce = crypto.randomBytes(16).toString('base64');
   const file = name => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'dch', 'preview', name));
   // ?v= : a changed viewer file is loaded again, not taken from the cache.
@@ -167,6 +170,7 @@ function webviewHtml(webview, extensionUri, viewer) {
   <select id="portrait" title="The portrait shown (it follows the cursor in the character)"></select>
   <span id="scene"></span>
   <span class="spacer"></span>
+  <button id="viewerPick" title="Which logic draws the portrait: Dialogic's own, or a custom viewer file (setting Portrait Preview: Viewer)">Viewer: ${escapeHtml(viewerName || 'Dialogic')}</button>
   <label title="As Dialogic's character editor: the whole portrait in the area, or its real size with the character's scale and offset"><input type="checkbox" id="fit" checked> Fit</label>
   <label title="Mirrored (the portrait's mirror, flipped by the character's)"><input type="checkbox" id="mirror"> Mirror</label>
 </header>
@@ -227,7 +231,7 @@ async function loadPage(current, extensionUri) {
       current.viewerWatcher = watcher;
     }
   }
-  current.panel.webview.html = webviewHtml(current.panel.webview, extensionUri, viewer.uri);
+  current.panel.webview.html = webviewHtml(current.panel.webview, extensionUri, viewer.uri, viewer.name);
 }
 
 /**
@@ -279,6 +283,7 @@ async function showPortraitPreview(context, uri) {
       if (message.type === 'ready') { update(); }
       if (message.type === 'drawn') { current.drawn = message; }
       if (message.type === 'portrait' && typeof message.name === 'string') { revealPortrait(message.name); }
+      if (message.type === 'pickViewer') { pickViewer(current.uri); }
     }),
   ];
   panel.onDidDispose(() => {
@@ -289,6 +294,36 @@ async function showPortraitPreview(context, uri) {
     subscriptions.forEach(subscription => subscription.dispose());
   });
   await loadPage(current, context.extensionUri);
+}
+
+/**
+ * The preview's Viewer button: Dialogic's own logic, the viewer set now, or a
+ * .js file to pick. Saved in dtlReader.portraitPreview.viewer for this
+ * workspace (as res://... when the file is in the Godot project); the page
+ * reloads through the settings listener.
+ */
+async function pickViewer(scope) {
+  const config = vscode.workspace.getConfiguration('dtlReader', scope);
+  const setting = String(config.get('portraitPreview.viewer') || '').trim();
+  const items = [{ label: 'Dialogic\'s own logic', description: setting === '' ? '(in use)' : '', value: '' }];
+  if (setting !== '') { items.push({ label: setting.split(/[\\/]/).pop(), description: `${setting}  (in use)`, value: setting }); }
+  items.push({ label: 'Choose a .js viewer file...', value: null });
+  const choice = await vscode.window.showQuickPick(items, { placeHolder: 'Which logic draws portraits in the preview' });
+  if (!choice) { return; }
+  let value = choice.value;
+  if (value === null) {
+    const files = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { 'JavaScript viewer': ['js'] }, defaultUri: state.projectRootUri || undefined, openLabel: 'Use as viewer' });
+    if (!files || files.length === 0) { return; }
+    const file = files[0];
+    // Inside the Godot project: res://... (paths compared without case only on Windows).
+    const root = state.projectRootUri && state.projectRootUri.authority === file.authority ? state.projectRootUri.path.replace(/\/$/, '') : '';
+    const fold = text => (process.platform === 'win32' ? text.toLowerCase() : text);
+    value = root !== '' && fold(file.path).startsWith(`${fold(root)}/`) ? `res://${file.path.slice(root.length + 1)}` : file.fsPath;
+  }
+  if (value === setting) { return; }
+  const folder = scope ? vscode.workspace.getWorkspaceFolder(scope) : null;
+  const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  await config.update('portraitPreview.viewer', value, target);
 }
 
 /** The portrait picked in the preview: the cursor goes to its name in the character. */

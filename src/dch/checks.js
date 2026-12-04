@@ -240,7 +240,9 @@ function findDchChecks(document) {
         problems.pushDiagnostic(diagnostics, 'dchMissingFile', inside(override.value), `"${file}" doesn't exist in this project: the portrait shows ${variable === 'image' ? 'no image' : 'nothing for it'}.`);
       }
       if (!exports) { continue; } // not read yet
-      if (exports.names && !exports.names.has(variable)) {
+      // Dialogic gives every new portrait "image": "" and keeps it when another scene is picked: not the user's doing.
+      const dialogicLeftover = variable === 'image' && override.value.value === '';
+      if (exports.names && !exports.names.has(variable) && !dialogicLeftover) {
         const list = [...exports.exports.keys()];
         problems.pushDiagnostic(diagnostics, 'dchExportOverride', inside(override.key),
           `"${variable}" is not an @export variable of ${scene}'s script (${list.length > 0 ? list.join(', ') : 'it has none'}): Dialogic ignores it.`);

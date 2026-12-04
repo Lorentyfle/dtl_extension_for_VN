@@ -21,7 +21,7 @@ const CHECKS = [
   '"Raw": { "export_overrides": { "image": "res://assets/nope2.png" }, "scene": "" },', // 12 dchMissingFile (raw text, kept by a String variable)
   `"Unknown": { "export_overrides": { "imag": ${q('"res://assets/dialogic_examples/Princess/joy.png"')} }, "scene": "" },`, // 13 dchExportOverride (no such @export)
   '"NotText": { "export_overrides": { "image": 5 }, "scene": "" },',          // 14 dchExportOverride (not a string)
-  `"Typed": { "export_overrides": { "blink": "yes", "speed": ${q('"fast"')}, "tint": "Color(1, 0, 0, 1)", "count": "3" }, "scene": "res://characters/typed_portrait.tscn" },`, // 15 blink + speed wrong; tint, count fine
+  `"Typed": { "export_overrides": { "image": "", "blink": "yes", "speed": ${q('"fast"')}, "tint": "Color(1, 0, 0, 1)", "count": "3" }, "scene": "res://characters/typed_portrait.tscn" },`, // 15 blink + speed wrong; tint, count fine; "image": "" is Dialogic's own leftover (no warning)
   `"Inherited": { "export_overrides": { "tint": "Color(1, 0, 0, 1)", "_speed": "2.0", "mode": "1", "folder": ${q('"res://characters/"')} }, "scene": "res://characters/child_portrait.tscn" },`, // 16 fine: inherited, _name, multi-line annotation, a folder
   `"Lenient": { "export_overrides": { "blink": "1", "speed": ${q('"2.5"')}, "tint": ${q('"#ff0000"')} }, "scene": "res://characters/typed_portrait.tscn", "extra": Object(Resource,"resource_name":"a"), "nothing": nil }`, // 17 fine: what Godot converts, Object(), nil
   '}',                                                                         // 18

@@ -208,11 +208,14 @@ exports.run = suite(async () => {
   await waitFor(() => (internals.portraitPreviewDrawn() || {}).portrait === 'Layered');
   drawn = internals.portraitPreviewDrawn();
   check('another character in front: the preview follows it (its layered default portrait, two layers drawn)', drawn.portrait === 'Layered' && drawn.draws.map(draw => draw.path).join(',') === 'Body,Faces/Neutral', drawn);
+  check('...and both pictures take room on the page, unsquashed', drawn.onScreen === 2 && drawn.squashed === 0, { onScreen: drawn.onScreen, squashed: drawn.squashed });
   const atlasAt = princess.document.positionAt(princess.document.getText().indexOf('princess_face_atlas'));
   princess.selection = new vscode.Selection(atlasAt, atlasAt);
   await waitFor(() => (internals.portraitPreviewDrawn() || {}).portrait === 'Face atlas (approximate)');
   drawn = internals.portraitPreviewDrawn();
   check('a custom scene: drawn, said approximate', drawn.draws.length === 7 && drawn.notes.some(note => note.startsWith('Approximate')), drawn);
+  // On the page itself: VS Code's webview style (img max-width: 100%) once shrank every picture to nothing.
+  check('the pictures really show on the page: every one takes room, none squashed (atlas parts included)', drawn.onScreen === 7 && drawn.squashed === 0, { onScreen: drawn.onScreen, squashed: drawn.squashed });
 
   // Typing redraws, and the Mirror box follows a "mirror" edited in the portrait under the cursor.
   const layeredAt = princess.document.positionAt(princess.document.getText().indexOf('princess_layered.tscn'));

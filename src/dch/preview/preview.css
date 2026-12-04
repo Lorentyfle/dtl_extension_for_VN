@@ -39,7 +39,8 @@ main { flex: 1; display: flex; min-height: 0; }
   background-position: 0 0, 10px 10px;
 }
 #sceneRoot { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
-#sceneRoot img { position: absolute; image-rendering: auto; }
+/* max-*: none: VS Code's webview style caps every img at 100% of its box, and #sceneRoot is 0 x 0 (nothing showed). */
+#sceneRoot img { position: absolute; image-rendering: auto; max-width: none; max-height: none; }
 #sceneRoot .clip { position: absolute; overflow: hidden; }
 .control { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; font-size: 0.95em; }
 .control select { width: 100%; }

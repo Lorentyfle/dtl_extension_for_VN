@@ -454,7 +454,7 @@ Dialogic character files get their own support:
 
 ### Your own portrait logic in the preview
 
-A project whose portraits have their own logic, like an emotion manager that picks layers by emotion and outfit, can teach it to the preview. Write a `.js` file and set **`dtlReader.portraitPreview.viewer`** to its path (`res://...`, relative to the workspace, or absolute). Portraits your viewer recognizes use its logic, with its own lists in the side panel. The others keep Dialogic's logic. Leave the setting empty for Dialogic's logic everywhere.
+A project whose portraits have their own logic, like an emotion manager that picks layers by emotion and outfit, can teach it to the preview. Write a `.js` file and pick it with the **Viewer** button at the top of the preview (or set **`dtlReader.portraitPreview.viewer`**, in the **Portrait Preview** settings, to its path: `res://...`, relative to the workspace, or absolute). The same button goes back to Dialogic's logic. Portraits your viewer recognizes use its logic, with its own lists in the side panel. The others keep Dialogic's logic. Leave the setting empty for Dialogic's logic everywhere.
 
 The file runs inside the preview page only (it can't touch your files) and only in a trusted workspace. It is loaded again when you save it. It calls `registerPortraitViewer` once:
 

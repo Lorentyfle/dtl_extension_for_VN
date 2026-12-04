@@ -87,7 +87,7 @@ const DCH_SOUND_MODES = [
 ];
 
 /** Doc of the `image` override of Dialogic's default portrait scene. @type {string} */
-const DCH_IMAGE_OVERRIDE_DOC = 'Image shown by Dialogic\'s default portrait scene (used when the portrait has no `scene`). Written as a quoted path inside the string: `"\\"res://portraits/happy.png\\""`.';
+const DCH_IMAGE_OVERRIDE_DOC = 'Image shown by Dialogic\'s default portrait scene (used when the portrait has no `scene`). Written as a quoted path inside the string: `"\\"res://portraits/happy.png\\""`. Dialogic gives every new portrait `"image": ""` and keeps it when you pick another scene: left empty, it does nothing (a scene without an `image` variable ignores it).';
 
 Object.assign(module.exports, {
   DIALOGIC_CHARACTER_DOCS_URL,

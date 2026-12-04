@@ -554,13 +554,6 @@
             "default": true,
             "markdownDescription": "Show the **Play Timeline in Godot** button at the top right of a timeline.",
             "order": 101
-          },
-          "dtlReader.portraitPreview.viewer": {
-            "type": "string",
-            "default": "",
-            "scope": "resource",
-            "markdownDescription": "A custom viewer for the portrait preview (**DTL Reader: Preview portraits**): the path of a `.js` file (`res://...`, relative to the workspace, or absolute) that decides what a portrait shows, with its own lists in the preview's side panel - for a project whose portraits have their own logic (e.g. an emotion manager drawing layers by emotion and outfit). Empty: Dialogic's own logic. The file runs inside the preview page only, and only in a trusted workspace. See the README (Portrait preview) for how to write one.",
-            "order": 102
           }
         }
       },
@@ -1678,6 +1671,19 @@
             "default": "warning",
             "description": "A region (## @region / #region) left open, a closing line naming another region, or a closing line with no region open.",
             "order": 69
+          }
+        }
+      },
+      {
+        "title": "Portrait Preview",
+        "order": 5,
+        "properties": {
+          "dtlReader.portraitPreview.viewer": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "markdownDescription": "**Which logic the portrait preview (DTL Reader: Preview portraits) draws portraits with.** Empty: Dialogic's own logic. Or a custom viewer: the path of a `.js` file (`res://...`, relative to the workspace, or absolute) that decides what a portrait shows, with its own lists in the preview's side panel - for a project whose portraits have their own logic (e.g. an emotion manager drawing layers by emotion and outfit, like `res://editor/em2_portrait_viewer.js`). Also picked with the **Viewer** button at the top of the preview. The file runs inside the preview page only, and only in a trusted workspace. See the README (Portrait preview) for how to write one.",
+            "order": 1
           }
         }
       },
