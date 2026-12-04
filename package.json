@@ -365,6 +365,11 @@
         "title": "DTL Reader: Add a layered portrait..."
       },
       {
+        "command": "dtlReader.previewPortraits",
+        "title": "DTL Reader: Preview portraits",
+        "icon": "$(person)"
+      },
+      {
         "command": "dtlReader.createSyntaxFile",
         "title": "DTL Reader: Create a dtl_syntax.json"
       },
@@ -413,6 +418,10 @@
         {
           "command": "dtlReader.addLayeredPortrait",
           "when": "editorLangId == dch"
+        },
+        {
+          "command": "dtlReader.previewPortraits",
+          "when": "editorLangId == dch"
         }
       ],
       "editor/context": [
@@ -423,6 +432,11 @@
         },
         {
           "command": "dtlReader.addLayeredPortrait",
+          "when": "editorLangId == dch",
+          "group": "dtl@1"
+        },
+        {
+          "command": "dtlReader.previewPortraits",
           "when": "editorLangId == dch",
           "group": "dtl@1"
         },
@@ -453,6 +467,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "dtlReader.previewPortraits",
+          "when": "resourceLangId == dch",
+          "group": "navigation"
+        },
         {
           "command": "dtlReader.playTimeline",
           "when": "resourceLangId == dtl && config.dtlReader.playButton",
@@ -535,6 +554,13 @@
             "default": true,
             "markdownDescription": "Show the **Play Timeline in Godot** button at the top right of a timeline.",
             "order": 101
+          },
+          "dtlReader.portraitPreview.viewer": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "markdownDescription": "A custom viewer for the portrait preview (**DTL Reader: Preview portraits**): the path of a `.js` file (`res://...`, relative to the workspace, or absolute) that decides what a portrait shows, with its own lists in the preview's side panel - for a project whose portraits have their own logic (e.g. an emotion manager drawing layers by emotion and outfit). Empty: Dialogic's own logic. The file runs inside the preview page only, and only in a trusted workspace. See the README (Portrait preview) for how to write one.",
+            "order": 102
           }
         }
       },

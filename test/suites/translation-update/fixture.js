@@ -32,6 +32,8 @@ const CSV = [
 
 exports.LINES = LINES;
 exports.prepare = root => {
+  // This suite's characters are the test room's own: the portrait preview's demo characters (2.8.0) left out.
+  for (const demo of ['Antonio.dch', 'Princess.dch']) { fs.rmSync(path.join(root, 'assets', 'dialogic_examples', demo), { force: true }); }
   const projectFile = path.join(root, 'project.godot');
   const text = fs.readFileSync(projectFile, 'utf8');
   fs.writeFileSync(projectFile, text.replace('translation/file_mode=0', 'translation/file_mode=1\ntranslation/save_mode=0\ntranslation/id_counter=40'));

@@ -1,0 +1,74 @@
+{
+"@path": "res://addons/dialogic/Resources/character.gd",
+"@subpath": NodePath(""),
+"_translation_id": "",
+"color": Color(1, 1, 1, 1),
+"custom_info": {
+"sound_mood_default": "",
+"sound_moods": {},
+"style": ""
+},
+"default_portrait": "Neutral",
+"description": "A demo of the portrait preview (DTL Reader: Preview portraits).",
+"display_name": "Antonio",
+"mirror": false,
+"nicknames": [""],
+"offset": Vector2(0, 0),
+"portraits": {
+"Neutral": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5.png\""
+},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": ""
+},
+"Blink": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5 blink.png\""
+},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": ""
+},
+"Doubt": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5 doubt.png\""
+},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": ""
+},
+"Surprise": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5 surprise.png\""
+},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": ""
+},
+"Small and moved": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5 shy.png\""
+},
+"mirror": false,
+"offset": Vector2(60, -20),
+"scale": 0.5,
+"scene": ""
+},
+"Mirrored": {
+"export_overrides": {
+"image": "\"res://assets/dialogic_examples/Antonio/pl5 scoff.png\""
+},
+"mirror": true,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": ""
+}
+},
+"scale": 1.0
+}

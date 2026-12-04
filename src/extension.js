@@ -199,6 +199,8 @@ function activate(context) {
     vscode.commands.registerCommand('dtlReader.addPortraits', options => require('./dch/add-portraits-command').addPortraitsCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
     vscode.commands.registerCommand('dtlReader.addLayeredPortrait', options => require('./dch/layered-preset').addLayeredPortraitCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
     vscode.languages.registerDocumentDropEditProvider('dch', require('./dch/add-portraits-command').dropProvider),
+    // 2.8.0: the portrait preview beside a character.
+    vscode.commands.registerCommand('dtlReader.previewPortraits', uri => require('./dch/preview/panel').showPortraitPreview(context, uri)),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
@@ -344,7 +346,7 @@ function activate(context) {
   refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
-  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths, timings: () => require('./timings').lastTimings() } };
+  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths, portraitPreview: () => require('./dch/preview/panel').lastPreviewMessage(), portraitPreviewDrawn: () => require('./dch/preview/panel').lastDrawn(), timings: () => require('./timings').lastTimings() } };
 }
 
 /** Nothing to clean up by hand: everything registered is in context.subscriptions. */

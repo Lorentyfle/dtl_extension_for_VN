@@ -1,0 +1,63 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://addons/dialogic/Modules/LayeredPortrait/layered_portrait.gd" id="1_lp"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/princess_blank.png" id="2_body"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/anger.png" id="3_anger"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/frown.png" id="4_frown"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/joy.png" id="5_joy"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/neutral.png" id="6_neutral"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/shock.png" id="7_shock"]
+[ext_resource type="Texture2D" path="res://assets/dialogic_examples/Princess/smile.png" id="8_smile"]
+
+[node name="PrincessLayered" type="CanvasGroup"]
+script = ExtResource("1_lp")
+
+[node name="Body" type="Sprite2D" parent="."]
+position = Vector2(-182, -465)
+scale = Vector2(0.287561, 0.287561)
+texture = ExtResource("2_body")
+centered = false
+
+[node name="Faces" type="Node2D" parent="."]
+position = Vector2(2, -397)
+
+[node name="Anger" type="Sprite2D" parent="Faces"]
+visible = false
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("3_anger")
+centered = false
+
+[node name="Frown" type="Sprite2D" parent="Faces"]
+visible = false
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("4_frown")
+centered = false
+
+[node name="Joy" type="Sprite2D" parent="Faces"]
+visible = false
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("5_joy")
+centered = false
+
+[node name="Neutral" type="Sprite2D" parent="Faces"]
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("6_neutral")
+centered = false
+
+[node name="Shock" type="Sprite2D" parent="Faces"]
+visible = false
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("7_shock")
+centered = false
+
+[node name="Smile" type="Sprite2D" parent="Faces"]
+visible = false
+position = Vector2(-38, -41)
+scale = Vector2(0.290393, 0.288066)
+texture = ExtResource("8_smile")
+centered = false
