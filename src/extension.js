@@ -187,6 +187,10 @@ function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider('dch', { provideCompletionItems: dch.provideDchCompletions }, '"', ':', ' ', '/', '&'),
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
+    // 2.8.0: add portraits from image / scene files (command, Shift+drop, lightbulb on "portraits").
+    vscode.commands.registerCommand('dtlReader.addPortraits', options => require('./dch/add-portraits-command').addPortraitsCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
+    vscode.languages.registerDocumentDropEditProvider('dch', require('./dch/add-portraits-command').dropProvider),
+    vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
     // 2.4.0: a glossary .tres (for sure one: listed in project.godot AND a DialogicGlossary)

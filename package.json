@@ -357,6 +357,10 @@
         "title": "DTL Reader: Characters counted as narration"
       },
       {
+        "command": "dtlReader.addPortraits",
+        "title": "DTL Reader: Add portraits..."
+      },
+      {
         "command": "dtlReader.createSyntaxFile",
         "title": "DTL Reader: Create a dtl_syntax.json"
       },
@@ -397,9 +401,18 @@
         {
           "command": "dtlReader.addTextTag",
           "when": "false"
+        },
+        {
+          "command": "dtlReader.addPortraits",
+          "when": "editorLangId == dch"
         }
       ],
       "editor/context": [
+        {
+          "command": "dtlReader.addPortraits",
+          "when": "editorLangId == dch",
+          "group": "dtl@0"
+        },
         {
           "command": "dtlReader.openTranslationView",
           "when": "editorLangId == dtl",

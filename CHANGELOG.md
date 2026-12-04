@@ -1,4 +1,8 @@
 # Changelog
+## [2.8.0] (in progress)
+- **Add portraits to a character:** **DTL Reader: Add portraits...** (also in the .dch right-click menu and the lightbulb on its `"portraits"` line) picks image or portrait scene files; files dropped into a .dch with Shift held do the same. Each file becomes a portrait exactly as Dialogic's character editor imports it: the files' common prefix is cut, the rest capitalized like Godot's `String.capitalize()`, an image uses Dialogic's default portrait scene with its `image` override, a scene becomes the portrait's `scene`. They go where the cursor (or the drop) is among the portraits, joining that portrait's group (`Group/Name`), else at the end; a name already used gets a number (`Happy 2`); the first one becomes `default_portrait` when there is none. Files outside the Godot project, or of a kind Dialogic doesn't import, are listed and skipped.
+- The test room has Dialogic's example portraits (Princess, Antonio; MIT, from Dialogic's Example Assets) to try the portrait features on.
+
 ## [2.7.1]
 - **Folding a block keeps its closing line visible:** folding `## @machine X` (or a region) hides the lines inside it and leaves `## @end_machine` / `#endregion` showing under it, instead of hiding the closing line too. A label section inside a block folds up to that block's closing line, never past it.
 - **The name on a closing line is coloured** like the name on the opening line (`#endregion Stalls`, `## @end_machine Name`).
