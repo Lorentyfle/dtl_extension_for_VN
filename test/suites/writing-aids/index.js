@@ -63,6 +63,12 @@ exports.run = suite(async () => {
   const regionBar = bars[8].find(bar => bar.lane === 1);
   check('each bar knows its block (for blockArgumentsInBarColor): the region\'s bar on line 9 belongs to line 9, the machine\'s to line 2',
     regionBar.blockLine === 8 && bars[8].find(bar => bar.lane === 0).blockLine === 1, bars[8]);
+  const wrappedSvg = uri => decodeURIComponent(uri.toString(true).replace(/^data:image\/svg\+xml;utf8,/, ''));
+  const runningOn = tags.wrappedBarsIcon([{ color: '#B48EFF', at: 'middle', lane: 0, style: 'solid' }, { color: '#3A86FF', at: 'end', lane: 1, style: 'solid' }]);
+  check('wrapped rows: the bars running on go on at half opacity; a block ending on the line does not; a line with only ends has none',
+    !!runningOn && /opacity="0\.5"/.test(wrappedSvg(runningOn)) && wrappedSvg(runningOn).includes('#B48EFF') && !wrappedSvg(runningOn).includes('#3A86FF')
+    && tags.wrappedBarsIcon([{ color: '#B48EFF', at: 'end', lane: 0, style: 'solid' }, { color: '#3A86FF', at: 'single', lane: 1, style: 'dashed' }]) === null,
+    runningOn && wrappedSvg(runningOn));
   check('byDepth order: solid, dashed, dotted, double, trail', ['solid', 'dashed', 'dotted', 'double', 'trail'].every((style, lane) => tags.barStyle('', lane) === style));
   await vscode.workspace.getConfiguration('dtlReader').update('blockBarStyle', 'colorsFirst', vscode.ConfigurationTarget.Workspace);
   const red = '#ff0000';

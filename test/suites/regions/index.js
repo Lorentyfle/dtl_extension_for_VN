@@ -25,7 +25,7 @@ exports.run = suite(async () => {
   check('blocks: Market day 0-8, Stalls 2-5 (Godot\'s spelling), Quiet 10-14, Never closed 18-end', ['region@0-8', 'region@2-5', 'region@10-14'].every(b => blocks.includes(b)) && blocks.some(b => b.startsWith('region@18-')), blocks);
 
   const folds = (await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', uri)) || [];
-  check('regions fold (0-8, 2-5, 10-14)', [[0, 8], [2, 5], [10, 14]].every(([a, b]) => folds.some(f => f.start === a && f.end === b)), folds.map(f => `${f.start}-${f.end}`));
+  check('regions fold up to the line before their closing line (0-7, 2-4, 10-13)', [[0, 7], [2, 4], [10, 13]].every(([a, b]) => folds.some(f => f.start === a && f.end === b)) && !folds.some(f => f.start === 0 && f.end === 8), folds.map(f => `${f.start}-${f.end}`));
 
   const symbols = (await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri)) || [];
   const market = symbols.find(symbol => symbol.name === '@region Market day');
@@ -33,6 +33,9 @@ exports.run = suite(async () => {
 
   const ranges = tags.commentTagRoleRanges(lines);
   check('colours: "#endregion" coloured whole (10 characters)', ranges.some(r => r.line === 5 && r.start === 0 && r.length === 10 && r.role === 'tag'), ranges.filter(r => r.line === 5));
+  check('colours: the name after #endregion coloured like the opening name (a string)', ranges.some(r => r.line === 5 && r.start === 11 && r.length === 'Stalls'.length && r.role === 'string'), ranges.filter(r => r.line === 5));
+  const endNames = tags.commentTagRoleRanges(['## @region Market', 'TestCharacter: x', '## @end_region Market', '#region', 'TestCharacter: y', '#endregion']);
+  check('colours: a ## @end_region name coloured too; a closing line without a name gets no name colour', endNames.some(r => r.line === 2 && r.role === 'string' && r.length === 6) && !endNames.some(r => r.line === 5 && r.role === 'string'), endNames);
 
   const completion = async (line, character, trigger) => ((await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, new vscode.Position(line, character), trigger)) || { items: [] }).items.map(labelOf);
   check('#region-x is not a region; a comment after #endregion is ignored', !tags.parseTagLine('#region-x') && tags.parseTagLine('#endregion # done').argsText === '');

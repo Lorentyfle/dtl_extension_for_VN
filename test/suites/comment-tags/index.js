@@ -46,7 +46,8 @@ exports.run = suite(async () => {
 
   const folds = (await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', uri)) || [];
   const hasFold = (from, to) => folds.some(fold => fold.start === from && fold.end === to);
-  check('folding: the machine (6-9), the region (0-14), the hidden label section (18-21)', hasFold(6, 9) && hasFold(0, 14) && hasFold(18, 21), folds.map(fold => `${fold.start}-${fold.end}`));
+  check('folding: the machine (6-8) and the region (0-13) stop before their closing line; the hidden label section (18-21)', hasFold(6, 8) && hasFold(0, 13) && hasFold(18, 21) && !hasFold(6, 9) && !hasFold(0, 14), folds.map(fold => `${fold.start}-${fold.end}`));
+  check("folding: a label section inside a region stops before its region's closing line (2-13)", hasFold(2, 13), folds.map(fold => `${fold.start}-${fold.end}`));
 
   const symbols = (await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri)) || [];
   const region = symbols.find(symbol => symbol.name.startsWith('@region forest'));
@@ -73,9 +74,18 @@ exports.run = suite(async () => {
   const reviewBlocks = commentTags.scanTimeline(reviewLines).blocks.map(block => `${block.name}@${block.line}-${block.endLine}`);
   check('sibling regions: a 0-4, b 2-4 inside it, c 5-end; the toggle 15-17', reviewBlocks.includes('region@0-4') && reviewBlocks.includes('region@2-4') && reviewBlocks.some(block => block.startsWith('region@5-')) && reviewBlocks.includes('toggle@15-17'), reviewBlocks);
   const reviewFolds = (await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', review)) || [];
-  check('a label section folds even when its first line is indented (18-24, to the next label)', reviewFolds.some(fold => fold.start === 18 && fold.end === 24), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
+  check('a label section folds even when its first line is indented (18-23: to the next label, inside region c, which ends at line 23)', reviewFolds.some(fold => fold.start === 18 && fold.end === 23), reviewFolds.map(fold => `${fold.start}-${fold.end}`));
   const tail = reviewDiagnostics.filter(d => d.line >= 21);
   check('with an addon region: #region / #endregion keep the built-in one, and an addon end tag may repeat its id (no problem on lines 21-26)', tail.length === 0, tail);
+
+  // ---- 2.7.1: the bars are redrawn once the addons' syntax is read (they were first drawn before it)
+  const redrawn = [];
+  let foldsAsked = 0;
+  const foldListener = commentTags.foldingRangesChanged.event(() => { foldsAsked++; });
+  const realUpdate = commentTags.updateBlockDecorations;
+  commentTags.updateBlockDecorations = editor => { redrawn.push(editor.document.uri.fsPath); return realUpdate(editor); };
+  try { await require(require('path').resolve(__dirname, '../../../src/features/addon-syntax.js')).refreshAddonSyntax(); } finally { commentTags.updateBlockDecorations = realUpdate; foldListener.dispose(); }
+  check("reading the addons' syntax redraws the bars of the open timelines and has VS Code ask for the folds again", redrawn.includes(review.fsPath) && foldsAsked === 1, { redrawn, foldsAsked });
 
   // ---- 2.7.0: the other end spelling closes an addon block too
   const lenient = at('timelines', 'lenient.dtl');
@@ -86,4 +96,6 @@ exports.run = suite(async () => {
   await sleep(1500);
   const lenientProblems = vscode.languages.getDiagnostics(lenient).map(d => ({ code: d.code, line: d.range.start.line, message: d.message }));
   check('no problem in the leniently closed file (not unknown, not unclosed, @output inside)', lenientProblems.length === 0, lenientProblems);
+  const lenientFolds = ((await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', lenient)) || []).map(fold => `${fold.start}-${fold.end}`);
+  check('folding: @machine closed by ## @endmachine folds 0-2, @hide closed by ## @endhide 4-5 (the closing lines stay visible)', lenientFolds.includes('0-2') && lenientFolds.includes('4-5'), lenientFolds);
 });

@@ -267,7 +267,7 @@ function activate(context) {
   const commentTags = require('./features/comment-tags');
   const refreshBlocks = () => vscode.window.visibleTextEditors.forEach(commentTags.updateBlockDecorations);
   context.subscriptions.push(
-    vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges }),
+    vscode.languages.registerFoldingRangeProvider('dtl', { provideFoldingRanges: commentTags.provideFoldingRanges, onDidChangeFoldingRanges: commentTags.foldingRangesChanged.event }),
     vscode.languages.registerHoverProvider('dtl', { provideHover: commentTags.provideCommentTagHover }),
     vscode.languages.registerCompletionItemProvider('dtl', { provideCompletionItems: commentTags.provideCommentTagCompletions }, '@', ' '),
     vscode.window.onDidChangeVisibleTextEditors(refreshBlocks),
@@ -278,7 +278,7 @@ function activate(context) {
       const linesMoved = event.contentChanges.some(change => /[\r\n]/.test(change.text) || change.range.start.line !== change.range.end.line);
       vscode.window.visibleTextEditors.filter(editor => editor.document === event.document).forEach(linesMoved ? commentTags.updateBlockDecorations : commentTags.scheduleBlockDecorations);
     }),
-    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'dtlReader.blockArgumentsInBarColor', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); } })
+    vscode.workspace.onDidChangeConfiguration(event => { if (['dtlReader.commentTags', 'dtlReader.blockBars', 'dtlReader.blockBarStyle', 'dtlReader.blockArgumentsInBarColor', 'workbench.colorTheme', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'].some(key => event.affectsConfiguration(key))) { commentTags.resetBlockDecorations(); refreshBlocks(); commentTags.foldingRangesChanged.fire(); } })
   );
   // 2.6.0: TODO / FIXME / NOTE... in comments (Godot's comment markers), and the word count.
   const commentMarkers = require('./features/comment-markers');
