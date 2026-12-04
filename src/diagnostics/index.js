@@ -36,6 +36,11 @@ const DIAGNOSTIC_DEFAULT_LEVELS = {
   missingTranslation: 'hint',
   dchDefaultPortrait: 'error',
   dchMissingScene: 'error',
+  dchSyntax: 'error',
+  dchMissingFile: 'error',
+  dchExportOverride: 'warning',
+  dchStyle: 'warning',
+  dchSoundMood: 'warning',
   unreachableCode: 'hint',
   unreachableLabel: 'warning',
   unusedCharacter: 'hint',
@@ -208,7 +213,7 @@ function checkDocument(document) {
   // known): before that, `[title]` or a custom event would be reported as unknown for nothing.
   if (document.languageId === 'dtl' && !state.projectReadOnce) { return; }
   if (document.languageId === 'dch') {
-    state.diagnosticCollection.set(document.uri, [...dch.findDchDiagnostics(document), ...usage.findUnusedCharacterDiagnostics(document)]);
+    state.diagnosticCollection.set(document.uri, [...dch.findDchDiagnostics(document), ...require('../dch/checks').findDchChecks(document), ...usage.findUnusedCharacterDiagnostics(document)]);
     return;
   }
   if (document.languageId !== 'dtl') {

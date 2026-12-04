@@ -357,6 +357,10 @@ Checked against your Godot project as you type. Each check can be set to error, 
 | A BBCode tag without its closing tag | warning |
 | A line not translated yet (in translation mode) | hint |
 | `.dch`: a default portrait or a portrait scene that doesn't exist | error |
+| `.dch`: text Godot can't read (`str_to_var()` gives nothing: the character doesn't load), or a word or type it doesn't know | error |
+| `.dch`: a file an export override names that doesn't exist | error |
+| `.dch`: an export override that isn't text, names no `@export` variable of the portrait's scene, or whose value can't be that variable's type | warning |
+| `.dch`: a `style` that isn't one of the project's, a `sound_mood` that isn't one of the character's | warning |
 | Events that never run: after an `[end_timeline]`, `jump` or `return`, until the next label a jump leads to - or, inside a block, until the block ends (shown faded) | hint |
 | A label nothing leads to: no `jump` to it in any timeline, no script naming it (`Dialogic.start("chapter1", "intro")`), and the timeline stops right before it | warning |
 | **Text Dialogic reads as an event**, because of how the line starts (Dialogic only looks at the start, case-sensitive, with no word boundary): `settle down.` is a `set`, `done.` a `do`, `elsewhere` an `else`, `dorian: hi` a `do`, a lone `- Hello, she said.` a choice, `#1 fan` a comment that is never shown | error |
@@ -442,8 +446,49 @@ Dialogic character files get their own support:
 - **New portraits from your timelines**: inside `portraits`, the moods your timelines use for this character but that aren't defined yet are suggested as complete portraits. A whole new character is suggested in an empty file.
 - **Color picker** on `Color(...)` values.
 - **Hover** documentation for every key, and hovering a portrait shows it like in a timeline.
-- **Errors** for a default portrait or a portrait scene that doesn't exist.
+- **Add portraits** from image or scene files: **DTL Reader: Add portraits...** (right-click menu, or the lightbulb on `"portraits"`), or drop the files into the .dch with **Shift** held. Each file becomes a portrait exactly as Dialogic's character editor imports it (names, groups, the default portrait scene with its `image`), where the cursor or the drop is.
+- **Layered portraits**: **DTL Reader: Add a layered portrait...** copies Dialogic's Layered Portrait preset next to the character and gives it to a portrait (also **Make "X" a layered portrait** on a portrait's name).
+- **Portrait preview**: **DTL Reader: Preview portraits** (the person button on the editor's title bar) shows the portrait the cursor is in, beside the character, placed as Dialogic places it: the default portrait's image, a layered portrait's layers (with a menu to show or hide each node, and a box to try `extra_data` such as `set Head/Smile, hide Hat`), or any other scene's sprites (approximate). **Fit** shows the whole portrait like Dialogic's character editor; without it, the real size with the character's scale and offset. **Mirror** flips it as Dialogic does. It never changes a file.
+- **From a timeline to the preview**: Ctrl+click on the value of `extra_data="..."` in a `join` / `update` line opens the preview beside the timeline (you stay in it), on that character's portrait (the line's `(mood)`, else the default one) with exactly that extra data, on the portrait as saved. A portrait name's hover (also on a text line) has a **Preview this portrait** link that does the same, with the line's extra data if any (none: the portrait as saved, your extra data box emptied). The layer hover inside `extra_data` is still there, with the same link. Don't like the underline VS Code draws under every link? Turn off `dtlReader.portraitPreview.extraDataLinks`: no underline and no Ctrl+click, the hover link stays.
+- **Errors** for a default portrait or a portrait scene that doesn't exist, text Godot can't read, missing files and wrong export overrides, an unknown style or sound mood.
 - **Unused**: a hint when no timeline uses the character, and portraits no timeline uses are faded.
+
+### Your own portrait logic in the preview
+
+A project whose portraits have their own logic, like an emotion manager that picks layers by emotion and outfit, can teach it to the preview. Write a `.js` file and pick it with the **Viewer** button at the top of the preview (or set **`dtlReader.portraitPreview.viewer`**, in the **Portrait Preview** settings, to its path: `res://...`, relative to the workspace, or absolute). The same button goes back to Dialogic's logic. It always suggests the viewers listed in **`dtlReader.portraitPreview.viewers`**, separated by `,` (`res://editor/em2_portrait_viewer.js, res://editor/my_test_viewer.js`); a file picked with the button is added there (both are saved in this workspace's settings). Portraits your viewer recognizes use its logic, with its own lists in the side panel. The others keep Dialogic's logic. Leave `dtlReader.portraitPreview.viewer` empty for Dialogic's logic everywhere.
+
+The file runs inside the preview page only (it can't touch your files) and only in a trusted workspace. It is loaded again when you save it. It calls `registerPortraitViewer` once:
+
+```js
+registerPortraitViewer({
+  name: 'My emotions',
+  // Your lists for this portrait, or null when it isn't one of yours.
+  controls(scene) {
+    const manager = scene.nodes.find(node => (node.script || '').endsWith('/my_manager.gd'));
+    if (!manager) { return null; }
+    return [{ id: 'emotion', label: 'Emotion', options: ['Happy', 'Sad'], value: 'Happy' }];
+  },
+  // What is shown. It runs after Dialogic's set / show / hide, as a portrait's own script does in game.
+  apply(nodes, values, scene) {
+    const visibility = {};
+    for (const node of nodes) {
+      if (node.parent === 'Faces') { visibility[node.path] = node.name === values.emotion; }
+    }
+    return { visibility, notes: [] };
+  },
+});
+```
+
+- `scene` has:
+  - `kind` (`layered`, `default` or `custom`), `path` (the .tscn) and `portrait`;
+  - `nodes`;
+  - `variables`: each Dialogic variable's default value as text, e.g. `{"laripo.inventory.wear.hat": "grandma"}`;
+  - `resolvePath(fromNodePath, nodePath)`, which turns a `NodePath` written on a node into a scene path (`"Emotion/Happy"` + `"../../Hat/Angry"` = `"Hat/Angry"`).
+- Each node has:
+  - `path` (`''` for the root), `parent`, `name`, `type`, `script` (its `res://` path) and `visible`;
+  - `props`: its saved properties as plain values. `NodePath("a")` becomes `{nodePath: "a"}`, an `ExtResource` becomes `{resource: path}`, a sub-resource becomes its own properties with its `script`, a `Vector2` becomes `[x, y]`, and a typed array becomes an array.
+- An error in your viewer is shown under the preview, and Dialogic's drawing is kept. So is a viewer file that never calls `registerPortraitViewer`.
+- What your viewer decides wins over the node boxes in the side panel: a box for a node it manages goes back to what the viewer says.
 
 ## Playing a timeline (beta)
 
@@ -495,6 +540,9 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.translation.globeButton` | `dialogic` | Where the translation globe button shows: `dialogic` files, `everywhere` or `off` |
 | `dtlReader.godotPath` | empty | The Godot 4 executable for **Play Timeline in Godot** (empty: godot-tools' one, else `godot` from the PATH) |
 | `dtlReader.playButton` | on | Show the play button at the top right of a timeline |
+| `dtlReader.portraitPreview.viewer` | empty | A `.js` file with your own portrait logic for the portrait preview (empty: Dialogic's) |
+| `dtlReader.portraitPreview.viewers` | empty | The viewer files the preview's **Viewer** button always suggests, separated by `,` (a file picked with the button is added) |
+| `dtlReader.portraitPreview.extraDataLinks` | on | `extra_data="..."` values in timelines are links (underlined, Ctrl+click: the preview); off: no underline and no Ctrl+click, the hover link stays |
 
 ## Commands
 
@@ -509,6 +557,9 @@ From the Command Palette (Ctrl+Shift+P):
 | **DTL: Select Translation Language** | Choose (or turn off) the translation mode language |
 | **DTL: Play Timeline in Godot** | Run the current timeline in Godot, with Dialogic's test scene |
 | **DTL: Play Timeline from This Line** | The same, starting at the cursor's line (Ctrl+Shift+F6) |
+| **DTL Reader: Add portraits...** | Add portraits to the character from image or scene files |
+| **DTL Reader: Add a layered portrait...** | Copy Dialogic's Layered Portrait preset and give it to a portrait |
+| **DTL Reader: Preview portraits** | Show the portrait at the cursor beside the character |
 | **DTL Reader: Dead branch report** | Every dead branch of the project with its proof, and what makes variables "anything possible" (to judge `deadBranch` before turning it on) |
 
 ## Getting started
@@ -542,6 +593,8 @@ Issues and pull requests are welcome at the [GitHub repository](https://github.c
 Built for [Dialogic 2](https://github.com/dialogic-godot/dialogic).
 
 A big thank you to the Dialogic developers and contributors for creating and maintaining such a powerful extension.
+
+The test room uses Dialogic's example portraits (Princess, Antonio; MIT License), and the tests use Dialogic's own default portrait scene, Layered Portrait preset and test character.
 
 ## License
 

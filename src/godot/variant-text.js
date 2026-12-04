@@ -13,6 +13,9 @@
  *   | {kind: 'other', start: number, end: number}} VariantNode
  */
 
+/** An error saying where the text stops being Godot's text form (`offset`). */
+const parseError = (message, offset) => Object.assign(new Error(message), { offset });
+
 const skipSpace = (text, at) => {
   while (at < text.length && /\s/.test(text[at])) { at++; }
   return at;
@@ -38,7 +41,7 @@ function readString(text, at) {
       index++;
     }
   }
-  if (index >= text.length) { throw new Error('a string is not closed'); }
+  if (index >= text.length) { throw parseError('a string is not closed', at); }
   return { value, end: index + 1 };
 }
 
@@ -62,11 +65,11 @@ function parseVariant(text, at) {
     const node = ch === '{' ? { kind: 'dict', entries: [], start, end: 0 } : { kind: 'array', items: [], start, end: 0 };
     let index = skipSpace(text, start + 1);
     while (text[index] !== close) {
-      if (index >= text.length) { throw new Error(`a ${ch} is not closed`); }
+      if (index >= text.length) { throw parseError(`a ${ch} is not closed`, start); }
       if (node.kind === 'dict') {
         const key = parseVariant(text, index);
         index = skipSpace(text, key.end);
-        if (text[index] !== ':') { throw new Error('a dictionary key has no ":"'); }
+        if (text[index] !== ':') { throw parseError('a dictionary key has no ":"', index); }
         const value = parseVariant(text, index + 1);
         node.entries.push({ key, value });
         index = skipSpace(text, value.end);
@@ -75,7 +78,7 @@ function parseVariant(text, at) {
         node.items.push(item);
         index = skipSpace(text, item.end);
       }
-      if (text[index] === ',') { index = skipSpace(text, index + 1); } else if (text[index] !== close) { throw new Error(`expected "," or "${close}"`); }
+      if (text[index] === ',') { index = skipSpace(text, index + 1); } else if (index >= text.length) { throw parseError(`a ${ch} is not closed`, start); } else if (text[index] !== close) { throw parseError(`expected "," or "${close}"`, index); }
     }
     node.end = index + 1;
     return node;
@@ -85,27 +88,33 @@ function parseVariant(text, at) {
     let index = start + word[0].length;
     if (text[index] === '[') { // Array[String](...), Dictionary[String, int](...)
       const close = text.indexOf(']', index);
-      if (close === -1) { throw new Error('a typed array is not closed'); }
+      if (close === -1) { throw parseError('a typed array is not closed', index); }
       index = close + 1;
     }
     if (text[index] === '(') {
       const node = { kind: 'call', name: word[0], args: [], start, end: 0 };
       index = skipSpace(text, index + 1);
       while (text[index] !== ')') {
-        if (index >= text.length) { throw new Error('a ( is not closed'); }
+        if (index >= text.length) { throw parseError('a ( is not closed', start); }
         const arg = parseVariant(text, index);
         node.args.push(arg);
         index = skipSpace(text, arg.end);
-        if (text[index] === ',') { index = skipSpace(text, index + 1); } else if (text[index] !== ')') { throw new Error('expected "," or ")"'); }
+        // Object(ClassName, "property": value, ...): var_to_str()'s form of a built-in object.
+        if (word[0] === 'Object' && text[index] === ':' && node.args.length > 1) {
+          const value = parseVariant(text, index + 1);
+          node.args.push(value);
+          index = skipSpace(text, value.end);
+        }
+        if (text[index] === ',') { index = skipSpace(text, index + 1); } else if (index >= text.length) { throw parseError('a ( is not closed', start); } else if (text[index] !== ')') { throw parseError('expected "," or ")"', index); }
       }
       node.end = index + 1;
       return node;
     }
-    return { kind: 'other', start, end: index }; // true, false, null, inf...
+    return { kind: 'other', start, end: index, word: word[0] }; // true, false, null, inf...
   }
   const number = /^[-+]?(?:inf|nan|\d[\d_]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/.exec(text.slice(start, start + 100));
   if (number) { return { kind: 'other', start, end: start + number[0].length }; }
-  throw new Error(`unexpected "${ch === undefined ? 'end of file' : ch}"`);
+  throw parseError(`unexpected "${ch === undefined ? 'end of file' : ch}"`, start);
 }
 
 /** A dictionary's entry by its string key (the last one, as Godot keeps it). */

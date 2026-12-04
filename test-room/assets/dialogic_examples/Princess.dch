@@ -1,0 +1,41 @@
+{
+"@path": "res://addons/dialogic/Resources/character.gd",
+"@subpath": NodePath(""),
+"_translation_id": "",
+"color": Color(1, 1, 1, 1),
+"custom_info": {
+"sound_mood_default": "",
+"sound_moods": {},
+"style": ""
+},
+"default_portrait": "Layered",
+"description": "A demo of the portrait preview (DTL Reader: Preview portraits).",
+"display_name": "Princess",
+"mirror": false,
+"nicknames": [""],
+"offset": Vector2(0, 0),
+"portraits": {
+"Layered": {
+"export_overrides": {},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": "res://assets/dialogic_examples/princess_layered.tscn"
+},
+"Layered/Mirrored": {
+"export_overrides": {},
+"mirror": true,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": "res://assets/dialogic_examples/princess_layered.tscn"
+},
+"Face atlas (approximate)": {
+"export_overrides": {},
+"mirror": false,
+"offset": Vector2(0, 0),
+"scale": 1,
+"scene": "res://assets/dialogic_examples/princess_face_atlas.tscn"
+}
+},
+"scale": 1.0
+}

@@ -216,12 +216,31 @@ function provideTimelineHover(document, position) {
   if (moodHit) {
     const markdown = timelineMoods.createMoodDocumentation(moodHit.characterName, moodHit.mood);
     if (markdown) {
+      // 2.8.0: a link that opens the portrait preview on this portrait (with this line's extra data).
+      const portraitLinks = require('../timeline/portrait-links');
+      const previewLink = portraitLinks.previewHoverLink(moodHit.characterName, moodHit.mood, line);
+      if (previewLink) {
+        markdown.appendMarkdown(`\n\n${previewLink}`);
+        markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+      }
       return new vscode.Hover(markdown, new vscode.Range(position.line, moodHit.range.start, position.line, moodHit.range.end));
     }
   }
   const layerHit = timelineMoods.findLayerDocumentationAtPosition(line, position.character);
+  // 2.8.0: in an extra_data value, a link that opens the preview with it (also when the value isn't a link).
+  const portraitLinks = require('../timeline/portrait-links');
+  const extraPreview = portraitLinks.previewLinkForExtraData(line, position.character);
   if (layerHit) {
+    if (extraPreview) {
+      layerHit.markdown.appendMarkdown(`\n\n${extraPreview.link}`);
+      layerHit.markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+    }
     return new vscode.Hover(layerHit.markdown, new vscode.Range(position.line, layerHit.range.start, position.line, layerHit.range.end));
+  }
+  if (extraPreview) {
+    const markdown = new vscode.MarkdownString(extraPreview.link);
+    markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+    return new vscode.Hover(markdown, new vscode.Range(position.line, extraPreview.range.start, position.line, extraPreview.range.end));
   }
   // -------------------------------------------------------------------
   // Labels - on `label NAME` or `jump NAME`

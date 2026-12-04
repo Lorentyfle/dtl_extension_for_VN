@@ -367,6 +367,7 @@ function findDchDiagnostics(document) {
 }
 
 Object.assign(module.exports, {
+  readPortraitSceneExports,
   provideDchCompletions,
   provideDchHover,
   findDchDiagnostics,

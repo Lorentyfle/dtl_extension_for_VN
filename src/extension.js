@@ -93,18 +93,26 @@ function activate(context) {
   // refresh is simple and cheap enough to just re-run on any of them
   // changing, rather than tracking per-character invalidation by hand.
   const moodWatcher = vscode.workspace.createFileSystemWatcher('**/*.{dch,tscn}');
-  moodWatcher.onDidChange(project.scheduleProjectRefresh);
-  moodWatcher.onDidCreate(project.scheduleProjectRefresh);
-  moodWatcher.onDidDelete(project.scheduleProjectRefresh);
+  // 2.8.0: a scene changed: the portraits' export overrides are checked against it again.
+  const sceneChanged = uri => { if (/\.tscn$/i.test(uri.path)) { require('./dch/checks').clearSceneExportsCache(); } project.scheduleProjectRefresh(); };
+  moodWatcher.onDidChange(sceneChanged);
+  moodWatcher.onDidCreate(sceneChanged);
+  moodWatcher.onDidDelete(sceneChanged);
   context.subscriptions.push(moodWatcher);
   // Scripts: an autoload's (the do/if/elif Global.member autocomplete and
   // hover) or a custom event's re-reads the project; any other one only its
   // string literals (a label or character a script names isn't "unused").
   // A script created or deleted may be a new autoload: the project is re-read.
   const scriptWatcher = vscode.workspace.createFileSystemWatcher('**/*.gd');
-  scriptWatcher.onDidChange(project.onScriptChanged);
-  scriptWatcher.onDidCreate(project.scheduleProjectRefresh);
-  scriptWatcher.onDidDelete(project.scheduleProjectRefresh);
+  scriptWatcher.onDidChange(uri => {
+    project.onScriptChanged(uri);
+    // 2.8.0: a portrait scene's script may have changed its @export variables.
+    require('./dch/checks').clearSceneExportsCache();
+    vscode.workspace.textDocuments.filter(document => document.languageId === 'dch').forEach(problems.updateDiagnostics);
+  });
+  const scriptAddedOrRemoved = () => { require('./dch/checks').clearSceneExportsCache(); project.scheduleProjectRefresh(); };
+  scriptWatcher.onDidCreate(scriptAddedOrRemoved);
+  scriptWatcher.onDidDelete(scriptAddedOrRemoved);
   context.subscriptions.push(scriptWatcher);
   // Timelines feed cross-timeline `jump Timeline/label` - re-read their
   // labels when one changes on disk, then re-check every open timeline.
@@ -187,6 +195,26 @@ function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider('dch', { provideCompletionItems: dch.provideDchCompletions }, '"', ':', ' ', '/', '&'),
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
+    // 2.8.0: add portraits from image / scene files (command, Shift+drop, lightbulb on "portraits").
+    vscode.commands.registerCommand('dtlReader.addPortraits', options => require('./dch/add-portraits-command').addPortraitsCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
+    vscode.commands.registerCommand('dtlReader.addLayeredPortrait', options => require('./dch/layered-preset').addLayeredPortraitCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
+    vscode.languages.registerDocumentDropEditProvider('dch', require('./dch/add-portraits-command').dropProvider),
+    // 2.8.0: the portrait preview beside a character.
+    vscode.commands.registerCommand('dtlReader.previewPortraits', uri => require('./dch/preview/panel').showPortraitPreview(context, uri)),
+    // 2.8.0: from a timeline: Ctrl+click on extra_data="...", or a mood's hover link, opens the preview on that portrait.
+    vscode.commands.registerCommand('dtlReader.previewPortraitFromTimeline', request => require('./timeline/portrait-links').previewFromTimeline(context, request)),
+    // Registered again when dtlReader.portraitPreview.extraDataLinks changes: open timelines lose / get their links at once.
+    (() => {
+      const provider = { provideDocumentLinks: document => require('./timeline/portrait-links').provideDocumentLinks(document) };
+      let registration = vscode.languages.registerDocumentLinkProvider('dtl', provider);
+      const listener = vscode.workspace.onDidChangeConfiguration(event => {
+        if (!event.affectsConfiguration('dtlReader.portraitPreview.extraDataLinks')) { return; }
+        registration.dispose();
+        registration = vscode.languages.registerDocumentLinkProvider('dtl', provider);
+      });
+      return { dispose: () => { listener.dispose(); registration.dispose(); } };
+    })(),
+    vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),
     // 2.4.0: a glossary .tres (for sure one: listed in project.godot AND a DialogicGlossary)
@@ -331,7 +359,7 @@ function activate(context) {
   refreshBlocks();
   // Internals the test suite checks directly (`extension.exports`) - not an
   // API for other extensions.
-  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths, timings: () => require('./timings').lastTimings() } };
+  return { forTests: { rankCharacterFolders: addToProject.rankCharacterFolders, godotUserDataDir: play.godotUserDataDir, setConfigFileValues: resources.setConfigFileValues, parseCustomEventScript: customEvents.parseCustomEventScript, findGodotExecutable: play.findGodotExecutable, computeDialogicEventIndices: syntax.computeDialogicEventIndices, translationViewUri: translationView.translationViewUri, scriptStrings: () => state.cachedScriptStrings, resourcePaths: () => state.cachedResourcePaths, portraitPreview: () => require('./dch/preview/panel').lastPreviewMessage(), portraitPreviewDrawn: () => require('./dch/preview/panel').lastDrawn(), timings: () => require('./timings').lastTimings() } };
 }
 
 /** Nothing to clean up by hand: everything registered is in context.subscriptions. */

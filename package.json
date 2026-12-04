@@ -2,7 +2,7 @@
   "name": "dtl-reader",
   "displayName": "DTL Reader",
   "description": "Dialogic 2 timeline (.dtl) and character (.dch) support for Godot: highlighting, autocomplete, documentation, error checking with quick fixes, navigation, BBCode preview, regions and word count, translation tools and Play in Godot.",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "publisher": "lorentyfle",
   "license": "MIT",
   "icon": "./icons/favicon.png",
@@ -357,6 +357,23 @@
         "title": "DTL Reader: Characters counted as narration"
       },
       {
+        "command": "dtlReader.addPortraits",
+        "title": "DTL Reader: Add portraits..."
+      },
+      {
+        "command": "dtlReader.addLayeredPortrait",
+        "title": "DTL Reader: Add a layered portrait..."
+      },
+      {
+        "command": "dtlReader.previewPortraitFromTimeline",
+        "title": "DTL Reader: Preview a portrait from a timeline line"
+      },
+      {
+        "command": "dtlReader.previewPortraits",
+        "title": "DTL Reader: Preview portraits",
+        "icon": "$(person)"
+      },
+      {
         "command": "dtlReader.createSyntaxFile",
         "title": "DTL Reader: Create a dtl_syntax.json"
       },
@@ -397,9 +414,40 @@
         {
           "command": "dtlReader.addTextTag",
           "when": "false"
+        },
+        {
+          "command": "dtlReader.addPortraits",
+          "when": "editorLangId == dch"
+        },
+        {
+          "command": "dtlReader.addLayeredPortrait",
+          "when": "editorLangId == dch"
+        },
+        {
+          "command": "dtlReader.previewPortraits",
+          "when": "editorLangId == dch"
+        },
+        {
+          "command": "dtlReader.previewPortraitFromTimeline",
+          "when": "false"
         }
       ],
       "editor/context": [
+        {
+          "command": "dtlReader.addPortraits",
+          "when": "editorLangId == dch",
+          "group": "dtl@0"
+        },
+        {
+          "command": "dtlReader.addLayeredPortrait",
+          "when": "editorLangId == dch",
+          "group": "dtl@1"
+        },
+        {
+          "command": "dtlReader.previewPortraits",
+          "when": "editorLangId == dch",
+          "group": "dtl@1"
+        },
         {
           "command": "dtlReader.openTranslationView",
           "when": "editorLangId == dtl",
@@ -427,6 +475,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "dtlReader.previewPortraits",
+          "when": "resourceLangId == dch",
+          "group": "navigation"
+        },
         {
           "command": "dtlReader.playTimeline",
           "when": "resourceLangId == dtl && config.dtlReader.playButton",
@@ -1275,6 +1328,106 @@
             "description": "A .dch portrait `scene` that doesn't exist in the project.",
             "order": 10
           },
+          "dtlReader.diagnostics.dchSyntax": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A .dch Godot can't read (str_to_var()): a broken bracket, quote or comma, an unknown word or type. The character doesn't load.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchMissingFile": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "error",
+            "description": "A .dch export override naming a res:// file that doesn't exist (the `image` of a portrait...).",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchExportOverride": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch export override the portrait's scene has no `@export` variable for, a value of the wrong type, or one that isn't text as Dialogic stores it.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchStyle": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch `custom_info` > `style` that isn't one of the project's styles.",
+            "order": 10
+          },
+          "dtlReader.diagnostics.dchSoundMood": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "information",
+              "hint",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Error (red squiggle, in Problems)",
+              "Warning (yellow squiggle, in Problems)",
+              "Information (blue squiggle, in Problems)",
+              "Hint (faint dots, not in Problems)",
+              "Hidden"
+            ],
+            "default": "warning",
+            "description": "A .dch portrait `sound_mood` (or `sound_mood_default`) that isn't one of the character's sound moods.",
+            "order": 10
+          },
           "dtlReader.diagnostics.unreachableCode": {
             "type": "string",
             "enum": [
@@ -1526,6 +1679,33 @@
             "default": "warning",
             "description": "A region (## @region / #region) left open, a closing line naming another region, or a closing line with no region open.",
             "order": 69
+          }
+        }
+      },
+      {
+        "title": "Portrait Preview",
+        "order": 5,
+        "properties": {
+          "dtlReader.portraitPreview.viewer": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "markdownDescription": "**Which logic the portrait preview (DTL Reader: Preview portraits) draws portraits with.** Empty: Dialogic's own logic. Or a custom viewer: the path of a `.js` file (`res://...`, relative to the workspace, or absolute) that decides what a portrait shows, with its own lists in the preview's side panel - for a project whose portraits have their own logic (e.g. an emotion manager drawing layers by emotion and outfit, like `res://editor/em2_portrait_viewer.js`). Also picked with the **Viewer** button at the top of the preview. The file runs inside the preview page only, and only in a trusted workspace. See the README (Portrait preview) for how to write one.",
+            "order": 1
+          },
+          "dtlReader.portraitPreview.viewers": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "markdownDescription": "The viewer files the preview's **Viewer** button always suggests, separated by `,` (e.g. `res://editor/em2_portrait_viewer.js, res://editor/my_test_viewer.js`). A file picked with **Choose a .js viewer file...** is added here.",
+            "order": 2
+          },
+          "dtlReader.portraitPreview.extraDataLinks": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "markdownDescription": "In a timeline, make the value of `extra_data=\"...\"` (join / update) a link: **Ctrl+click** opens the portrait preview with it. VS Code underlines every link and an extension can't change that: turn this off for no underline (and no Ctrl+click); the hover of the value keeps a **Preview this portrait** link either way.",
+            "order": 3
           }
         }
       },
