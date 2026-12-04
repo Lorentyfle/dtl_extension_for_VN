@@ -31,6 +31,8 @@
   let mirror = false;
   let viewer = null;
   let viewerError = null;
+  let appliedExtraId = null; // the last extra data sent from a timeline that was applied
+  let resetNextScene = false; // that request's reset of hand-made changes, not done yet
 
   const save = () => vscode.setState({ fit: ui.fit, extra: ui.extra, visibility: ui.visibility, viewerValues: ui.viewerValues });
 
@@ -45,6 +47,8 @@
   window.addEventListener('error', event => {
     const from = String(event.filename || '').split('?')[0];
     if (ownScripts.includes(from)) { return; }
+    // The browser's own warning when a resize redraw changes the size again: harmless, nobody's error.
+    if (/^ResizeObserver loop/.test(String(event.message || ''))) { return; }
     viewerError = `The custom viewer failed: ${event.message || 'an error while loading it'}`;
     if (message) { render(); }
   });
@@ -218,7 +222,7 @@
     const onScreen = [...root.querySelectorAll('img')].filter(image => { const box = image.getBoundingClientRect(); return box.width > 0 && box.height > 0; }).length;
     // Pictures laid out smaller than the size given them (squashed by a page style: offsetWidth ignores the zoom).
     const squashed = [...root.querySelectorAll('img')].filter(image => image.offsetWidth + 1 < parseFloat(image.style.width) || image.offsetHeight + 1 < parseFloat(image.style.height)).length;
-    vscode.postMessage({ type: 'drawn', onScreen, squashed, portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
+    vscode.postMessage({ type: 'drawn', extraId: appliedExtraId, extra: ui.extra, onScreen, squashed, portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
   }
 
   /** The scene's nodes, indented, each with a box to show or hide it here. */
@@ -254,12 +258,34 @@
     const before = message;
     const mine = event.data;
     message = mine;
+    // Extra data from a timeline line: exactly that line's, on the portrait as saved (hand-made changes of this scene dropped).
+    if (mine.setExtra && mine.setExtra.id !== appliedExtraId) {
+      appliedExtraId = mine.setExtra.id;
+      ui.extra = String(mine.setExtra.value || '');
+      $('extra').value = ui.extra;
+      resetNextScene = true;
+    }
+    // 4: the reset waits for a screen with a scene (a character Godot can't read yet has none).
+    if (resetNextScene && mine.scene) {
+      resetNextScene = false;
+      delete ui.visibility[mine.scene];
+      delete ui.viewerValues[mine.scene];
+    }
+    if (mine.setExtra) { save(); }
     // The mirror box follows the portrait's mirror: another portrait, or its "mirror" edited.
     if (!before || message.portrait !== before.portrait || message.scene !== before.scene || message.mirror !== before.mirror) { mirror = !!message.mirror; }
     const measuring = measure(message.pictures || {});
     await measuring.first;
     if (message !== mine) { return; } // a newer update came meanwhile: it draws
     render();
+    // Pictures that still failed (right after a page reload, loads can fail for a while): measured again by
+    // themselves a little later, redrawn when they load.
+    if (Object.values(mine.pictures || {}).some(uri => uri && sizes.get(uri) === null)) {
+      setTimeout(() => {
+        if (message !== mine) { return; }
+        measure(mine.pictures || {}).again.then(loaded => { if (loaded && message === mine) { render(); } });
+      }, 2100);
+    }
     if (await measuring.again && message === mine) { render(); }
   });
   $('portrait').addEventListener('change', event => vscode.postMessage({ type: 'portrait', name: event.target.value }));
@@ -276,6 +302,11 @@
     save();
     render();
   });
-  new ResizeObserver(() => { if (message) { render(); } }).observe($('stage'));
+  // Redrawn on the next frame (not inside the observer: no resize loop).
+  let resizeFrame = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => { if (message) { render(); } });
+  }).observe($('stage'));
   vscode.postMessage({ type: 'ready' });
 }());

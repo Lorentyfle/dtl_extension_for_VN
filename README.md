@@ -449,12 +449,13 @@ Dialogic character files get their own support:
 - **Add portraits** from image or scene files: **DTL Reader: Add portraits...** (right-click menu, or the lightbulb on `"portraits"`), or drop the files into the .dch with **Shift** held. Each file becomes a portrait exactly as Dialogic's character editor imports it (names, groups, the default portrait scene with its `image`), where the cursor or the drop is.
 - **Layered portraits**: **DTL Reader: Add a layered portrait...** copies Dialogic's Layered Portrait preset next to the character and gives it to a portrait (also **Make "X" a layered portrait** on a portrait's name).
 - **Portrait preview**: **DTL Reader: Preview portraits** (the person button on the editor's title bar) shows the portrait the cursor is in, beside the character, placed as Dialogic places it: the default portrait's image, a layered portrait's layers (with a menu to show or hide each node, and a box to try `extra_data` such as `set Head/Smile, hide Hat`), or any other scene's sprites (approximate). **Fit** shows the whole portrait like Dialogic's character editor; without it, the real size with the character's scale and offset. **Mirror** flips it as Dialogic does. It never changes a file.
+- **From a timeline to the preview**: Ctrl+click on the value of `extra_data="..."` in a `join` / `update` line opens the preview beside the timeline (you stay in it), on that character's portrait (the line's `(mood)`, else the default one) with exactly that extra data, on the portrait as saved. A portrait name's hover (also on a text line) has a **Preview this portrait** link that does the same, with the line's extra data if any (none: the portrait as saved, your extra data box emptied). The layer hover inside `extra_data` is still there.
 - **Errors** for a default portrait or a portrait scene that doesn't exist, text Godot can't read, missing files and wrong export overrides, an unknown style or sound mood.
 - **Unused**: a hint when no timeline uses the character, and portraits no timeline uses are faded.
 
 ### Your own portrait logic in the preview
 
-A project whose portraits have their own logic, like an emotion manager that picks layers by emotion and outfit, can teach it to the preview. Write a `.js` file and pick it with the **Viewer** button at the top of the preview (or set **`dtlReader.portraitPreview.viewer`**, in the **Portrait Preview** settings, to its path: `res://...`, relative to the workspace, or absolute). The same button goes back to Dialogic's logic. Portraits your viewer recognizes use its logic, with its own lists in the side panel. The others keep Dialogic's logic. Leave the setting empty for Dialogic's logic everywhere.
+A project whose portraits have their own logic, like an emotion manager that picks layers by emotion and outfit, can teach it to the preview. Write a `.js` file and pick it with the **Viewer** button at the top of the preview (or set **`dtlReader.portraitPreview.viewer`**, in the **Portrait Preview** settings, to its path: `res://...`, relative to the workspace, or absolute). The same button goes back to Dialogic's logic. It always suggests the viewers listed in **`dtlReader.portraitPreview.viewers`**, separated by `,` (`res://editor/em2_portrait_viewer.js, res://editor/my_test_viewer.js`); a file picked with the button is added there (both are saved in this workspace's settings). Portraits your viewer recognizes use its logic, with its own lists in the side panel. The others keep Dialogic's logic. Leave `dtlReader.portraitPreview.viewer` empty for Dialogic's logic everywhere.
 
 The file runs inside the preview page only (it can't touch your files) and only in a trusted workspace. It is loaded again when you save it. It calls `registerPortraitViewer` once:
 
@@ -540,6 +541,7 @@ Seven themes made for DTL - they also color the rest of VS Code (**Preferences: 
 | `dtlReader.godotPath` | empty | The Godot 4 executable for **Play Timeline in Godot** (empty: godot-tools' one, else `godot` from the PATH) |
 | `dtlReader.playButton` | on | Show the play button at the top right of a timeline |
 | `dtlReader.portraitPreview.viewer` | empty | A `.js` file with your own portrait logic for the portrait preview (empty: Dialogic's) |
+| `dtlReader.portraitPreview.viewers` | empty | The viewer files the preview's **Viewer** button always suggests, separated by `,` (a file picked with the button is added) |
 
 ## Commands
 

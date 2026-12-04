@@ -201,6 +201,9 @@ function activate(context) {
     vscode.languages.registerDocumentDropEditProvider('dch', require('./dch/add-portraits-command').dropProvider),
     // 2.8.0: the portrait preview beside a character.
     vscode.commands.registerCommand('dtlReader.previewPortraits', uri => require('./dch/preview/panel').showPortraitPreview(context, uri)),
+    // 2.8.0: from a timeline: Ctrl+click on extra_data="...", or a mood's hover link, opens the preview on that portrait.
+    vscode.commands.registerCommand('dtlReader.previewPortraitFromTimeline', request => require('./timeline/portrait-links').previewFromTimeline(context, request)),
+    vscode.languages.registerDocumentLinkProvider('dtl', { provideDocumentLinks: document => require('./timeline/portrait-links').provideDocumentLinks(document) }),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
     vscode.languages.registerColorProvider('dtl', { provideDocumentColors: colors.provideTimelineColors, provideColorPresentations: colors.provideTimelineColorPresentations }),

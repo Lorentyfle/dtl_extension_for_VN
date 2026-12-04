@@ -216,6 +216,13 @@ function provideTimelineHover(document, position) {
   if (moodHit) {
     const markdown = timelineMoods.createMoodDocumentation(moodHit.characterName, moodHit.mood);
     if (markdown) {
+      // 2.8.0: a link that opens the portrait preview on this portrait (with this line's extra data).
+      const portraitLinks = require('../timeline/portrait-links');
+      const previewLink = portraitLinks.previewHoverLink(moodHit.characterName, moodHit.mood, line);
+      if (previewLink) {
+        markdown.appendMarkdown(`\n\n${previewLink}`);
+        markdown.isTrusted = { enabledCommands: [portraitLinks.COMMAND] };
+      }
       return new vscode.Hover(markdown, new vscode.Range(position.line, moodHit.range.start, position.line, moodHit.range.end));
     }
   }

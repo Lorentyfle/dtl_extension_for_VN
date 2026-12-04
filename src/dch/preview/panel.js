@@ -42,21 +42,24 @@ async function buildMessage(preview) {
   const title = document.uri.path.split('/').pop();
   if (!portraits) { return { type: 'show', title, notes: ['Godot can\'t read this character (see its problems): nothing to preview.'] }; }
   if (portraits.names.length === 0) { return { type: 'show', title, notes: ['This character has no portraits yet.'] }; }
-  // The portrait the cursor is in; else the one shown before; else the default one.
-  if (portraits.at) { preview.portrait = portraits.at; }
+  // The portrait asked from a timeline (kept until the cursor moves in the character); else the one the cursor
+  // is in; else the one shown before; else the default one.
+  const notes = [];
+  if (portraits.at && !preview.pinned) { preview.portrait = portraits.at; }
   if (!preview.portrait || !portraits.names.includes(preview.portrait)) {
+    if (preview.pinned && preview.portrait) { notes.push(`This character has no portrait "${preview.portrait}": its default portrait is shown.`); }
     preview.portrait = portraits.names.includes(portraits.defaultPortrait) ? portraits.defaultPortrait : portraits.names[0];
   }
   const defaultScene = require('../../features/dialogic-project').defaultPortraitScene();
   const values = model.portraitValues(text, preview.portrait, defaultScene);
   const base = { type: 'show', title, portraits: portraits.names, portrait: preview.portrait, defaultPortrait: portraits.defaultPortrait };
-  if (!values) { return { ...base, notes: [`"${preview.portrait}" is not a dictionary: nothing to preview.`] }; }
+  if (!values) { return { ...base, notes: [...notes, `"${preview.portrait}" is not a dictionary: nothing to preview.`] }; }
   let sceneText = await readText(values.scene);
   // Dialogic's own default portrait scene, when the project's copy of Dialogic isn't there to read (the same scene).
   const dialogicDefault = require('../../features/dialogic-project').DIALOGIC_DEFAULT_PORTRAIT_SCENE;
   if (sceneText === null && values.scene === dialogicDefault) { sceneText = BUILT_IN_DEFAULT_PORTRAIT; }
   if (sceneText === null) {
-    return { ...base, scene: values.scene, notes: [`${values.scene} can't be read (it doesn't exist?): Dialogic shows nothing for this portrait.`] };
+    return { ...base, scene: values.scene, notes: [...notes, `${values.scene} can't be read (it doesn't exist?): Dialogic shows nothing for this portrait.`] };
   }
   const scene = model.parseSceneNodes(sceneText);
   // The scripts it extends, read first (sceneKind reads them by path).
@@ -92,7 +95,7 @@ async function buildMessage(preview) {
     offset: values.offset,
     mirror: values.mirror,
     viewer: preview.viewerName || null,
-    notes: preview.viewerNote ? [preview.viewerNote] : [],
+    notes: [...(preview.viewerNote ? [preview.viewerNote] : []), ...notes],
   };
 }
 
@@ -109,6 +112,8 @@ async function update() {
   }
   if (preview !== current || sequence !== current.sequence) { return; }
   message.viewer = current.viewerName || null; // every message: the Viewer button keeps its name on any screen
+  // Extra data sent from a timeline: in every message until the page says it applied it (a page still loading misses some).
+  if (current.extraRequest) { message.setExtra = current.extraRequest; }
   current.last = message;
   current.panel.title = `Portrait: ${message.portrait || message.title}`;
   current.panel.webview.postMessage(message);
@@ -121,6 +126,26 @@ function scheduleUpdate(delay = 150) {
   preview.timer = setTimeout(() => { update(); }, delay);
 }
 
+/** Where a viewer path points (res://, absolute, or relative to the workspace folder), or null. */
+function viewerTarget(setting, scope) {
+  if (setting.startsWith('res://')) { return state.projectRootUri ? project.resolveResourcePath(setting) : null; }
+  if (/^([A-Za-z]:[\\/]|\/)/.test(setting)) { return vscode.Uri.file(setting); }
+  const folder = (scope && vscode.workspace.getWorkspaceFolder(scope)) || (vscode.workspace.workspaceFolders || [])[0];
+  return folder ? vscode.Uri.joinPath(folder.uri, setting) : null;
+}
+
+/** A key for "the same viewer file" whatever its spelling (res://, relative, absolute; case on Windows). */
+function viewerKey(setting, scope) {
+  const target = viewerTarget(/^([A-Za-z]:[\\/]|\/)/.test(setting) ? setting : setting.replace(/\\/g, '/'), scope);
+  const key = target ? target.toString() : setting;
+  return process.platform === 'win32' ? key.toLowerCase() : key;
+}
+
+/** The viewer setting's text for this character. */
+function viewerSetting(scope) {
+  return String(vscode.workspace.getConfiguration('dtlReader', scope).get('portraitPreview.viewer') || '').trim();
+}
+
 /**
  * The custom viewer file (setting dtlReader.portraitPreview.viewer): a res://
  * path, a path relative to the workspace, or an absolute one. Run only in a
@@ -131,19 +156,11 @@ function scheduleUpdate(delay = 150) {
  *   uri: the file to load; target: where the setting points, even when missing (watched)
  */
 async function viewerFile(scope) {
-  const setting = String(vscode.workspace.getConfiguration('dtlReader', scope).get('portraitPreview.viewer') || '').trim();
+  const setting = viewerSetting(scope);
   const none = { uri: null, target: null, name: null, note: null };
   if (setting === '') { return none; }
   if (!vscode.workspace.isTrusted) { return { ...none, note: `The custom viewer (${setting}) runs only in a trusted workspace: Dialogic's own logic is shown.` }; }
-  let target;
-  if (setting.startsWith('res://')) {
-    target = state.projectRootUri ? project.resolveResourcePath(setting) : null;
-  } else if (/^([A-Za-z]:[\\/]|\/)/.test(setting)) {
-    target = vscode.Uri.file(setting);
-  } else {
-    const folder = (scope && vscode.workspace.getWorkspaceFolder(scope)) || (vscode.workspace.workspaceFolders || [])[0];
-    target = folder ? vscode.Uri.joinPath(folder.uri, setting) : null;
-  }
+  const target = viewerTarget(setting, scope);
   if (!target || !/\.js$/i.test(target.path)) { return { ...none, note: `The custom viewer must be a .js file (${setting}): Dialogic's own logic is shown.` }; }
   try { await vscode.workspace.fs.stat(target); } catch { return { ...none, target, note: `The custom viewer ${setting} doesn't exist: Dialogic's own logic is shown.` }; }
   return { uri: target, target, name: target.path.split('/').pop(), note: null };
@@ -203,6 +220,7 @@ ${viewerScript}
  */
 async function loadPage(current, extensionUri) {
   const sequence = ++current.pageSequence;
+  current.viewerSetting = viewerSetting(current.uri); // the settings listener reloads only when it changes
   const viewer = await viewerFile(current.uri);
   if (preview !== current || sequence !== current.pageSequence) { return; }
   current.viewerName = viewer.name;
@@ -241,14 +259,19 @@ async function loadPage(current, extensionUri) {
  * @param {vscode.ExtensionContext} context
  * @param {vscode.Uri} [uri]
  */
-async function showPortraitPreview(context, uri) {
+async function showPortraitPreview(context, uri, request) {
   const editor = vscode.window.activeTextEditor;
+  // From a timeline (Ctrl+click on extra_data, a hover's Preview link): this portrait, this extra data.
+  const asked = request && typeof request === 'object' ? request : null;
+  const extraRequest = asked ? { id: `${Date.now()}-${Math.random()}`, value: String(asked.extraData || '') } : null;
   const target = uri instanceof vscode.Uri ? uri : editor && isCharacter(editor.document) ? editor.document.uri : null;
   if (!target) { vscode.window.showInformationMessage('DTL Reader: open a character (.dch) to preview its portraits.'); return; }
   if (!vscode.workspace.textDocuments.some(document => document.uri.toString() === target.toString())) { await vscode.workspace.openTextDocument(target); }
   if (preview) {
     preview.uri = target;
-    preview.portrait = null;
+    preview.portrait = asked && asked.portrait ? String(asked.portrait) : null;
+    preview.pinned = !!asked;
+    if (extraRequest) { preview.extraRequest = extraRequest; }
     preview.panel.reveal(vscode.ViewColumn.Beside, true);
     await update();
     return;
@@ -261,27 +284,37 @@ async function showPortraitPreview(context, uri) {
   panel.iconPath = new vscode.ThemeIcon('person');
   // Scenes, scripts and pictures changing: redraw (the viewer's own file is watched by loadPage).
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.{tscn,gd,png,jpg,jpeg,webp,svg}');
-  const current = { panel, uri: target, portrait: null, timer: null, last: null, drawn: null, sequence: 0, pageSequence: 0, pageTimer: null, viewerName: null, viewerNote: null, viewerUri: null, viewerWatcher: null, viewerWatchKey: '' };
+  const current = { panel, uri: target, portrait: null, timer: null, last: null, drawn: null, sequence: 0, pageSequence: 0, pageTimer: null, viewerName: null, viewerNote: null, viewerUri: null, viewerWatcher: null, viewerWatchKey: '', pinned: !!asked, extraRequest };
+  if (asked && asked.portrait) { current.portrait = String(asked.portrait); }
   preview = current;
   const onFile = () => { if (preview === current) { scheduleUpdate(300); } };
   const subscriptions = [
     watcher, watcher.onDidChange(onFile), watcher.onDidCreate(onFile), watcher.onDidDelete(onFile),
-    vscode.window.onDidChangeTextEditorSelection(event => { if (preview && event.textEditor.document.uri.toString() === preview.uri.toString()) { scheduleUpdate(80); } }),
+    // The cursor moving in the character: the preview follows it again (a portrait asked from a timeline is let go).
+    vscode.window.onDidChangeTextEditorSelection(event => {
+      if (!preview || event.textEditor.document.uri.toString() !== preview.uri.toString()) { return; }
+      if (event.kind !== undefined) { preview.pinned = false; } // keyboard, mouse or command: not the editor just being shown
+      scheduleUpdate(80);
+    }),
     vscode.workspace.onDidChangeTextDocument(event => { if (preview && event.document.uri.toString() === preview.uri.toString()) { scheduleUpdate(); } }),
-    vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dtlReader.portraitPreview') && preview === current) { loadPage(current, context.extensionUri); } }),
+    vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dtlReader.portraitPreview') && preview === current && viewerSetting(current.uri) !== current.viewerSetting) { loadPage(current, context.extensionUri); } }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { if (preview === current) { loadPage(current, context.extensionUri); } }),
     // Another character in front: the preview follows it.
     vscode.window.onDidChangeActiveTextEditor(active => {
       if (preview && active && isCharacter(active.document) && active.document.uri.toString() !== preview.uri.toString()) {
         preview.uri = active.document.uri;
         preview.portrait = null;
-        scheduleUpdate(0);
+        preview.pinned = false;
+        if (viewerSetting(preview.uri) !== current.viewerSetting) { loadPage(current, context.extensionUri); } else { scheduleUpdate(0); }
       }
     }),
     panel.webview.onDidReceiveMessage(message => {
       if (preview !== current) { return; }
       if (message.type === 'ready') { update(); }
-      if (message.type === 'drawn') { current.drawn = message; }
+      if (message.type === 'drawn') {
+        current.drawn = message;
+        if (current.extraRequest && message.extraId === current.extraRequest.id) { current.extraRequest = null; } // applied
+      }
       if (message.type === 'portrait' && typeof message.name === 'string') { revealPortrait(message.name); }
       if (message.type === 'pickViewer') { pickViewer(current.uri); }
     }),
@@ -296,18 +329,44 @@ async function showPortraitPreview(context, uri) {
   await loadPage(current, context.extensionUri);
 }
 
+/** The viewer files of dtlReader.portraitPreview.viewers: split at ",", trimmed, no empty or repeated ones. */
+function viewerList(text) {
+  const out = [];
+  for (const part of String(text || '').split(',')) {
+    const file = part.trim();
+    if (file !== '' && !out.includes(file)) { out.push(file); }
+  }
+  return out;
+}
+
 /**
- * The preview's Viewer button: Dialogic's own logic, the viewer set now, or a
- * .js file to pick. Saved in dtlReader.portraitPreview.viewer for this
- * workspace (as res://... when the file is in the Godot project); the page
- * reloads through the settings listener.
+ * The Viewer button's choices: Dialogic's logic, each listed viewer, the one in
+ * use when not listed, a file to pick. key: "the same file" whatever its
+ * spelling (the list holding res://x.js while the setting says x.js).
+ */
+function viewerChoices(setting, list, key = file => file) {
+  const inUse = setting !== '' ? key(setting) : null;
+  const files = inUse !== null && !list.some(file => key(file) === inUse) ? [...list, setting] : list;
+  return [
+    { label: 'Dialogic\'s own logic', description: setting === '' ? '(in use)' : '', value: '' },
+    ...files.map(file => ({ label: file.split(/[\\/]/).pop(), description: `${file}${key(file) === inUse ? '  (in use)' : ''}`, value: file })),
+    { label: 'Choose a .js viewer file...', description: 'added to the suggested viewers', value: null },
+  ];
+}
+
+/**
+ * The preview's Viewer button: Dialogic's own logic, one of the suggested
+ * viewers (dtlReader.portraitPreview.viewers), or a .js file to pick (then
+ * added to that list, as res://... when it is in the Godot project). The
+ * choice is saved in dtlReader.portraitPreview.viewer for this workspace;
+ * the page reloads through the settings listener.
  */
 async function pickViewer(scope) {
   const config = vscode.workspace.getConfiguration('dtlReader', scope);
   const setting = String(config.get('portraitPreview.viewer') || '').trim();
-  const items = [{ label: 'Dialogic\'s own logic', description: setting === '' ? '(in use)' : '', value: '' }];
-  if (setting !== '') { items.push({ label: setting.split(/[\\/]/).pop(), description: `${setting}  (in use)`, value: setting }); }
-  items.push({ label: 'Choose a .js viewer file...', value: null });
+  const list = viewerList(config.get('portraitPreview.viewers'));
+  const key = file => viewerKey(file, scope);
+  const items = viewerChoices(setting, list, key);
   const choice = await vscode.window.showQuickPick(items, { placeHolder: 'Which logic draws portraits in the preview' });
   if (!choice) { return; }
   let value = choice.value;
@@ -320,10 +379,18 @@ async function pickViewer(scope) {
     const fold = text => (process.platform === 'win32' ? text.toLowerCase() : text);
     value = root !== '' && fold(file.path).startsWith(`${fold(root)}/`) ? `res://${file.path.slice(root.length + 1)}` : file.fsPath;
   }
-  if (value === setting) { return; }
   const folder = scope ? vscode.workspace.getWorkspaceFolder(scope) : null;
   const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
-  await config.update('portraitPreview.viewer', value, target);
+  try {
+    // The choice first (it lands even if the list can't be written), then a picked file joins the suggested
+    // viewers: not when listed already (any spelling), nor a path with a "," (it is only used).
+    if (value !== setting) { await config.update('portraitPreview.viewer', value, target); }
+    if (choice.value === null && !list.some(file => key(file) === key(value)) && !value.includes(',')) {
+      await config.update('portraitPreview.viewers', [...list, value].join(', '), target);
+    }
+  } catch (error) {
+    vscode.window.showErrorMessage(`DTL Reader: the viewer setting couldn't be saved (${error && error.message ? error.message : error}).`);
+  }
 }
 
 /** The portrait picked in the preview: the cursor goes to its name in the character. */
@@ -354,4 +421,4 @@ const lastDrawn = () => (preview ? preview.drawn || null : null);
 /** For the tests: the preview's panel. */
 const previewPanel = () => (preview ? preview.panel : null);
 
-module.exports = { showPortraitPreview, lastPreviewMessage, lastDrawn, previewPanel, buildMessage };
+module.exports = { showPortraitPreview, lastPreviewMessage, lastDrawn, previewPanel, buildMessage, viewerList, viewerChoices, pickViewer };

@@ -235,7 +235,7 @@ exports.run = suite(async () => {
   const configuration = vscode.workspace.getConfiguration('dtlReader');
   await configuration.update('portraitPreview.viewer', 'viewers/em2_portrait_viewer.js', vscode.ConfigurationTarget.Workspace);
   const em2Character = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at('em2', 'Em2Princess.dch')), vscode.ViewColumn.One);
-  await waitFor(() => { const now = internals.portraitPreviewDrawn() || {}; return now.portrait === 'Em2' && now.viewer === true; }, 20000);
+  await waitFor(() => { const now = internals.portraitPreviewDrawn() || {}; return now.portrait === 'Em2' && now.viewer === true && (now.draws || []).length > 0; }, 20000);
   drawn = internals.portraitPreviewDrawn();
   check('with the setting, the EM2 viewer file is loaded: its lists shown, its logic used (no emotion visible in the scene: said)',
     drawn.viewer === true && drawn.controls.join(',') === 'emotion,wear:Crown' && drawn.notes.some(note => /No emotion shown/.test(note)) && drawn.draws.map(draw => draw.path).join(',') === 'Body,Faces/Neutral', drawn);
@@ -255,6 +255,79 @@ exports.run = suite(async () => {
   check('the viewer file created after the setting names it: loaded', internals.portraitPreviewDrawn().viewer === true, internals.portraitPreviewDrawn());
   fs.rmSync(path.join(root.fsPath, 'viewers', 'nope.js'));
   await configuration.update('portraitPreview.viewer', undefined, vscode.ConfigurationTarget.Workspace);
+
+  // ---- the Viewer button: suggested viewers (dtlReader.portraitPreview.viewers, split at ","), a picked file joins them
+  const panelModule = require(path.join(src, 'panel.js'));
+  check('the viewers list: split at ",", trimmed, empty and repeated ones dropped',
+    JSON.stringify(panelModule.viewerList(' res://a.js, ,res://b.js,res://a.js ')) === JSON.stringify(['res://a.js', 'res://b.js']) && panelModule.viewerList(undefined).length === 0);
+  const choices = panelModule.viewerChoices('res://c.js', ['res://a.js', 'res://b.js']);
+  check('the button\'s choices: Dialogic, each listed viewer, the one in use when not listed (marked), a file to pick',
+    JSON.stringify(choices.map(item => item.value)) === JSON.stringify(['', 'res://a.js', 'res://b.js', 'res://c.js', null]) && /\(in use\)/.test(choices[3].description) && !/\(in use\)/.test(choices[0].description), choices);
+  const spelled = panelModule.viewerChoices('x.js', ['res://x.js'], file => file.replace('res://', ''));
+  check('the viewer in use listed in another spelling: one entry, marked in use', spelled.length === 3 && /\(in use\)/.test(spelled[1].description), spelled);
+  const original = { quickPick: vscode.window.showQuickPick, openDialog: vscode.window.showOpenDialog };
+  try {
+    await configuration.update('portraitPreview.viewers', 'res://viewers/other.js', vscode.ConfigurationTarget.Workspace);
+    vscode.window.showQuickPick = async items => items.find(item => item.value === null);
+    vscode.window.showOpenDialog = async () => [vscode.Uri.file(path.join(root.fsPath, 'viewers', 'em2_portrait_viewer.js'))];
+    await panelModule.pickViewer(em2Character.document.uri);
+    await waitFor(() => vscode.workspace.getConfiguration('dtlReader').get('portraitPreview.viewer') === 'res://viewers/em2_portrait_viewer.js');
+    const after = vscode.workspace.getConfiguration('dtlReader');
+    check('a file picked with the button: in use (as res://...), added to the suggested viewers',
+      after.get('portraitPreview.viewer') === 'res://viewers/em2_portrait_viewer.js' && after.get('portraitPreview.viewers') === 'res://viewers/other.js, res://viewers/em2_portrait_viewer.js', { viewer: after.get('portraitPreview.viewer'), viewers: after.get('portraitPreview.viewers') });
+    await waitFor(() => { const now = internals.portraitPreviewDrawn() || {}; return now.portrait === 'Em2' && now.viewer === true; }, 20000);
+    check('...and the preview uses it', internals.portraitPreviewDrawn().viewer === true);
+    // Back to Dialogic from the list: the suggested viewers stay.
+    vscode.window.showQuickPick = async items => items[0];
+    await panelModule.pickViewer(em2Character.document.uri);
+    await waitFor(() => vscode.workspace.getConfiguration('dtlReader').get('portraitPreview.viewer') === '');
+    check('"Dialogic\'s own logic" picked: no viewer, the list kept', vscode.workspace.getConfiguration('dtlReader').get('portraitPreview.viewers') === 'res://viewers/other.js, res://viewers/em2_portrait_viewer.js');
+  } catch (error) {
+    check('the Viewer button test could run', false, String(error && error.stack || error));
+  } finally {
+    vscode.window.showQuickPick = original.quickPick;
+    vscode.window.showOpenDialog = original.openDialog;
+    await configuration.update('portraitPreview.viewer', undefined, vscode.ConfigurationTarget.Workspace);
+    await configuration.update('portraitPreview.viewers', undefined, vscode.ConfigurationTarget.Workspace);
+  }
+
+  // ---- from a timeline: Ctrl+click on extra_data="..." (a link), a mood's hover link
+  const links = require(path.join(src, '..', '..', 'timeline', 'portrait-links.js'));
+  const parsed = links.portraitLineAt('join Princess (Layered) center [extra_data="set Faces/Joy"]');
+  check('a join line: its character, mood, and extra_data value with its place',
+    parsed && parsed.character === 'Princess' && parsed.mood === 'Layered' && parsed.extraData === 'set Faces/Joy' && 'join Princess (Layered) center [extra_data="set Faces/Joy"]'.slice(parsed.extraStart, parsed.extraEnd) === 'set Faces/Joy', parsed);
+  const quoted = links.portraitLineAt('update "Big Name" [extra_data="set A\\"B" animation="x"]');
+  check('an update line without a mood, a quoted name, an escaped quote in the value', quoted && quoted.character === 'Big Name' && quoted.mood === null && quoted.extraData === 'set A"B', quoted);
+  check('a text line, a leave line: no extra_data link', links.portraitLineAt('Princess (Layered): Hi [extra_data="x"]') === null && (links.portraitLineAt('leave Princess') || {}).extraData == null);
+  check('the hover link is one markdown link (spaces and brackets encoded)', !/[ ()]/.test(links.previewCommandLink('Big Name', 'Small and moved', 'set (A)')), links.previewCommandLink('Big Name', 'Small and moved', 'set (A)'));
+  const timeline = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at('em2', 'preview_links.dtl')), vscode.ViewColumn.One);
+  const found = await vscode.commands.executeCommand('vscode.executeLinkProvider', timeline.document.uri);
+  const link = (found || []).find(candidate => candidate.range.start.line === 0);
+  check('extra_data="set Faces/Joy" is a link over its value (Ctrl+click), to the preview command',
+    !!link && link.range.start.character === timeline.document.lineAt(0).text.indexOf('set Faces/Joy') && link.target && link.target.scheme === 'command' && link.target.path === links.COMMAND, (found || []).map(candidate => `${candidate.range.start.line}:${candidate.range.start.character} ${candidate.target}`));
+  if (link && link.target) {
+    const request = JSON.parse(decodeURIComponent(link.target.query))[0];
+    await vscode.commands.executeCommand(links.COMMAND, request);
+    await waitFor(() => { const now = internals.portraitPreviewDrawn() || {}; return now.portrait === 'Layered' && now.extra === 'set Faces/Joy'; }, 20000);
+    drawn = internals.portraitPreviewDrawn();
+    check('the link opens the preview on Princess (Layered) with that extra data: Faces/Joy drawn instead of Neutral',
+      drawn.draws.map(draw => draw.path).join(',') === 'Body,Faces/Joy', drawn.draws.map(draw => draw.path));
+    check('...and the timeline keeps the focus (the character isn\'t shown)', vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.toString() === timeline.document.uri.toString(), vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.fsPath);
+    // A line without a mood: the default portrait (Layered), only that line's extra data (Faces/Joy no longer set).
+    const secondLink = (found || []).find(candidate => candidate.range.start.line === 1);
+    await vscode.commands.executeCommand(links.COMMAND, JSON.parse(decodeURIComponent(secondLink.target.query))[0]);
+    await waitFor(() => (internals.portraitPreviewDrawn() || {}).extra === 'hide Body', 20000);
+    drawn = internals.portraitPreviewDrawn();
+    check('no mood: the default portrait, only this line\'s extra data ("hide Body": the face alone, the Neutral one)', drawn.portrait === 'Layered' && drawn.draws.map(draw => draw.path).join(',') === 'Faces/Neutral', drawn.draws.map(draw => draw.path));
+  }
+  const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', timeline.document.uri, new vscode.Position(2, 'Princess ('.length + 2));
+  const hoverText = (hovers || []).map(hover => hover.contents.map(content => content.value || String(content)).join('\n')).join('\n');
+  check('a mood\'s hover has a "Preview this portrait" link', hoverText.includes('Preview this portrait](command:dtlReader.previewPortraitFromTimeline?'), hoverText);
+  // The layer hover inside extra_data (what each layer is) still shows where the Ctrl+click link now is.
+  const faceColumn = timeline.document.lineAt(0).text.indexOf('Faces/Joy') + 2;
+  const layerHovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', timeline.document.uri, new vscode.Position(0, faceColumn));
+  const layerText = (layerHovers || []).map(hover => hover.contents.map(content => content.value || String(content)).join('\n')).join('\n');
+  check('the layer hover inside extra_data is still there with the link ("Faces": a layer of Princess\'s portrait)', /Faces\*\* _\(.*layer of Princess's "Layered" portrait/.test(layerText), layerText);
 
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await sleep(300);

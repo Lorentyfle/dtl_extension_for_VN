@@ -102,10 +102,20 @@ exports.prepare = root => {
   fs.writeFileSync(path.join(root, 'em2', 'Em2Princess.dch'), EM2_CHARACTER);
   fs.mkdirSync(path.join(root, 'viewers'), { recursive: true });
   fs.copyFileSync(path.join(__dirname, 'em2_portrait_viewer.js'), path.join(root, 'viewers', 'em2_portrait_viewer.js'));
+  // A timeline whose extra_data / moods open the preview (Ctrl+click, hover link).
+  fs.writeFileSync(path.join(root, 'em2', 'preview_links.dtl'), [
+    'join Princess (Layered) center [extra_data="set Faces/Joy"]', // 0: link -> Layered, Faces/Joy
+    'update Princess [extra_data="hide Body"]',                    // 1: no mood: the default portrait
+    'Princess (Layered): Hello.',                                  // 2: a mood on a text line (hover link)
+    '',
+  ].join(NL));
   // The wear variable, declared in Dialogic's variables, its start value "gold".
   const projectFile = path.join(root, 'project.godot');
   const text = fs.readFileSync(projectFile, 'utf8');
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  fs.writeFileSync(projectFile, text.replace(`variables={${eol}`, `variables={${eol}"Princess": {${eol}"inventory": {${eol}"wear": {${eol}"crown": "gold"${eol}}${eol}}${eol}},${eol}`));
+  // Princess (Dialogic's demo character) listed as a character, as Dialogic lists them: the timeline links find her.
+  fs.writeFileSync(projectFile, text
+    .replace(`variables={${eol}`, `variables={${eol}"Princess": {${eol}"inventory": {${eol}"wear": {${eol}"crown": "gold"${eol}}${eol}}${eol}},${eol}`)
+    .replace(`directories/dch_directory={${eol}`, `directories/dch_directory={${eol}"Princess": "res://assets/dialogic_examples/Princess.dch",${eol}`));
 };
 exports.EM2_SCENE = EM2_SCENE;
