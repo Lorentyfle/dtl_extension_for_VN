@@ -112,4 +112,56 @@ exports.run = suite(async () => {
   const blinkImage = variantText.dictEntry(variantText.dictEntry(variantText.dictEntry(unitPortraits, 'Blink').value, 'export_overrides').value, 'image').value.value;
   check('the image override keeps the space of the file name', blinkImage === '"res://assets/dialogic_examples/Antonio/pl5 blink.png"', blinkImage);
   await vscode.commands.executeCommand('workbench.action.files.revert');
+
+  // ==== M2: a layered portrait from Dialogic's preset (DialogicUtil.make_file_custom)
+  const fs = require('fs');
+  const preset = require(path.resolve(__dirname, '../../../src/dch/layered-preset.js'));
+  const presetDir = at('addons', 'dialogic', 'Modules', 'LayeredPortrait').fsPath;
+  const presetFiles = new Map(['layered_portrait.tscn', 'custom_layered_portrait.gd', 'layered_portrait.gd'].map(file => [`res://addons/dialogic/Modules/LayeredPortrait/${file}`, fs.readFileSync(path.join(presetDir, file), 'utf8')]));
+  const copies = preset.customizeFile(preset.PRESET_PATH, 'res://characters/princess/layered_portrait_princess.tscn', resPath => (presetFiles.has(resPath) ? presetFiles.get(resPath) : null));
+  const scene = copies[0];
+  check('the copy: the scene first, its own uid removed from [gd_scene], the script it uses from the preset folder copied next to it and pointed to',
+    copies.length === 2 && scene.path === 'res://characters/princess/layered_portrait_princess.tscn' && !/^\[gd_scene[^\n]*uid=/.test(scene.text)
+    && scene.text.includes('path="res://characters/princess/custom_layered_portrait.gd"') && !scene.text.includes('Modules/LayeredPortrait/custom_layered_portrait.gd')
+    && copies[1].path === 'res://characters/princess/custom_layered_portrait.gd' && copies[1].text.includes('extends "res://addons/dialogic/Modules/LayeredPortrait/layered_portrait.gd"'), copies);
+  check('one deviation from Dialogic: the copied script\'s ext_resource loses the original\'s uid=, so Godot uses the copy (kept, it would load the original by uid)',
+    /\[ext_resource type="Script" path="res:\/\/characters\/princess\/custom_layered_portrait\.gd"/.test(scene.text) && !scene.text.includes('uid://cfwf5d8exox4f'), scene.text);
+  const groupedNoPrefix = core.planAddPortraits(GROUPED, GROUPED.indexOf('&"Faces/Happy"') + 3, [image('Princess', 'res://p.tscn')], { group: false });
+  check('{group: false} (a layered portrait\'s typed name): no group prefix from the portrait at the cursor', groupedNoPrefix.added[0].name === 'Princess', groupedNoPrefix.added);
+  check('Dialogic\'s default name comes from the character\'s identifier, else its file name', preset.characterNameOf(unitTest) === 'unit_test_character', preset.characterNameOf(unitTest));
+
+  // a new portrait using a new layered scene, in Dialogic's test character
+  await open(unitTest);
+  const layeredTarget = vscode.Uri.file(at('characters', 'layered_portrait_unit_test_character.tscn').fsPath);
+  const made = await vscode.commands.executeCommand('dtlReader.addLayeredPortrait', { uri: unitTest, target: layeredTarget, portrait: null, name: 'Princess' });
+  const madeText = (await vscode.workspace.openTextDocument(unitTest)).getText();
+  const princess = variantText.dictEntry(variantText.dictEntry(read(madeText), 'portraits').value, 'Princess');
+  const writtenScene = fs.existsSync(layeredTarget.fsPath) ? fs.readFileSync(layeredTarget.fsPath, 'utf8') : '';
+  check('Add a layered portrait: the scene and its script written next to the character, a new portrait "Princess" using it, made default_portrait',
+    !!made && made.error === '' && same(made.written, ['res://characters/layered_portrait_unit_test_character.tscn', 'res://characters/custom_layered_portrait.gd'])
+    && writtenScene.includes('path="res://characters/custom_layered_portrait.gd"') && fs.existsSync(at('characters', 'custom_layered_portrait.gd').fsPath)
+    && !!princess && variantText.dictEntry(princess.value, 'scene').value.value === 'res://characters/layered_portrait_unit_test_character.tscn'
+    && variantText.dictEntry(read(madeText), 'default_portrait').value.value === 'Princess', { made, madeText });
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+
+  // an existing portrait made layered (Dialogic: the preset chosen for the selected portrait); a changed script is kept
+  fs.writeFileSync(at('characters', 'custom_layered_portrait.gd').fsPath, '@tool\nextends "res://addons/dialogic/Modules/LayeredPortrait/layered_portrait.gd"\n# my own changes\n');
+  await open(grouped);
+  const groupedDoc = await vscode.workspace.openTextDocument(grouped);
+  const keyLine = groupedDoc.getText().split('\n').findIndex(line => line.startsWith('&"Default"'));
+  const lineActions = (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', grouped, new vscode.Range(keyLine, 3, keyLine, 3))) || [];
+  const makeLayered = lineActions.find(action => action.title.startsWith('Make "Default" a layered portrait'));
+  check('lightbulb on a portrait\'s name: Make "Default" a layered portrait', !!makeLayered && makeLayered.command.command === 'dtlReader.addLayeredPortrait' && makeLayered.command.arguments[0].portrait === 'Default', lineActions.map(action => action.title));
+  const refused = await vscode.commands.executeCommand('dtlReader.addLayeredPortrait', { uri: grouped, target: vscode.Uri.file(at('addons', 'dialogic', 'Modules', 'LayeredPortrait', 'sub', 'x.tscn').fsPath), portrait: 'Default' });
+  check('a scene inside Dialogic\'s LayeredPortrait folder (or below it) is refused, nothing written', !!refused && /outside Dialogic/.test(refused.error) && !fs.existsSync(at('addons', 'dialogic', 'Modules', 'LayeredPortrait', 'sub').fsPath), refused);
+  const noExtension = await vscode.commands.executeCommand('dtlReader.addLayeredPortrait', { uri: grouped, target: vscode.Uri.file(at('characters', 'faces_layers').fsPath), portrait: 'Faces/Happy' });
+  check('a name without .tscn (or .scn, Godot\'s binary form) gets ".tscn", as Dialogic does', !!noExtension && noExtension.scene === 'res://characters/faces_layers.tscn' && fs.existsSync(at('characters', 'faces_layers.tscn').fsPath), noExtension);
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+  const second = await vscode.commands.executeCommand('dtlReader.addLayeredPortrait', { uri: grouped, target: vscode.Uri.file(at('characters', 'layered_portrait_grouped.tscn').fsPath), portrait: 'Default' });
+  const secondText = (await vscode.workspace.openTextDocument(grouped)).getText();
+  const defaultPortrait = variantText.dictEntry(variantText.dictEntry(read(secondText), 'portraits').value, 'Default').value;
+  check('Make "Default" layered: its "scene" added (it had none), no new portrait; the changed custom_layered_portrait.gd is kept, not overwritten',
+    !!second && second.portrait === 'Default' && variantText.dictEntry(defaultPortrait, 'scene').value.value === 'res://characters/layered_portrait_grouped.tscn'
+    && portraitNames(secondText).length === 2 && same(second.kept, ['res://characters/custom_layered_portrait.gd']) && fs.readFileSync(at('characters', 'custom_layered_portrait.gd').fsPath, 'utf8').includes('my own changes'), { second, secondText });
+  await vscode.commands.executeCommand('workbench.action.files.revert');
 });

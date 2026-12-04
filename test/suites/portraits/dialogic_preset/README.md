@@ -1,0 +1,1 @@
+Dialogic's Layered Portrait preset, unchanged from https://github.com/dialogic-godot/dialogic (addons/dialogic/Modules/LayeredPortrait, MIT License, Copyright (c) 2020 - present Emilio Coppola). The portraits suite copies it into its test room as `res://addons/dialogic/Modules/LayeredPortrait/`.

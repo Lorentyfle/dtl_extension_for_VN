@@ -156,11 +156,12 @@ function freeName(name, taken) {
  * @param {string} text - the .dch
  * @param {number | null} offset - the cursor / drop position, null for the end
  * @param {{file: string, name: string, scene: string, image: string}[]} portraits
+ * @param {{group?: boolean}} [options] - group: false keeps the names as given (no group prefix from the portraits around)
  * @returns {{edits: {start: number, end: number, text: string}[], added: {file: string, name: string, wanted: string}[], defaultPortrait: string}}
  *   wanted: the name before a number was added; defaultPortrait: "" when unchanged
  * @throws {Error} when the .dch can't be read (the message says where)
  */
-function planAddPortraits(text, offset, portraits) {
+function planAddPortraits(text, offset, portraits, options = {}) {
   const result = { edits: [], added: [], defaultPortrait: '' };
   if (portraits.length === 0) { return result; }
   const empty = text.trim() === '';
@@ -186,7 +187,7 @@ function planAddPortraits(text, offset, portraits) {
   }
   const near = after || before;
   const nearName = near && near.key.kind === 'string' ? near.key.value : '';
-  const group = nearName.includes('/') ? nearName.slice(0, nearName.lastIndexOf('/') + 1) : '';
+  const group = options.group !== false && nearName.includes('/') ? nearName.slice(0, nearName.lastIndexOf('/') + 1) : '';
 
   const taken = new Set(dict ? dict.entries.filter(entry => entry.key.kind === 'string').map(entry => entry.key.value) : []);
   const texts = [];

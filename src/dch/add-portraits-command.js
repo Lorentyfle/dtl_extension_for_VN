@@ -134,13 +134,26 @@ const dropProvider = {
  * @returns {vscode.CodeAction[]}
  */
 function provideAddPortraitsActions(document, range) {
+  const actions = [];
   const line = document.lineAt(range.start.line).text;
   const onPortraitsLine = /&?"portraits"\s*:/.test(line);
   const noPortraits = !/&?"portraits"\s*:\s*\{\s*&?"/.test(document.getText());
-  if (!onPortraitsLine && !noPortraits) { return []; }
-  const action = new vscode.CodeAction('Add portraits from image or scene files...', vscode.CodeActionKind.RefactorRewrite);
-  action.command = { command: 'dtlReader.addPortraits', title: 'Add portraits...', arguments: [{ uri: document.uri, position: range.start }] };
-  return [action];
+  if (onPortraitsLine || noPortraits) {
+    const add = new vscode.CodeAction('Add portraits from image or scene files...', vscode.CodeActionKind.RefactorRewrite);
+    add.command = { command: 'dtlReader.addPortraits', title: 'Add portraits...', arguments: [{ uri: document.uri, position: range.start }] };
+    const layered = new vscode.CodeAction('Add a layered portrait (a copy of Dialogic\'s preset)...', vscode.CodeActionKind.RefactorRewrite);
+    layered.command = { command: 'dtlReader.addLayeredPortrait', title: 'Add a layered portrait...', arguments: [{ uri: document.uri, portrait: null, position: range.start }] };
+    actions.push(add, layered);
+  }
+  // On a portrait's own line (its name): make it a layered portrait, as choosing the preset for it in Dialogic.
+  const preset = require('./layered-preset');
+  const portrait = preset.portraitAt(document.getText(), document.offsetAt(range.start));
+  if (portrait && document.positionAt(portrait.entry.key.start).line === range.start.line) {
+    const make = new vscode.CodeAction(`Make "${portrait.name}" a layered portrait (a copy of Dialogic's preset)...`, vscode.CodeActionKind.RefactorRewrite);
+    make.command = { command: 'dtlReader.addLayeredPortrait', title: 'Make it a layered portrait...', arguments: [{ uri: document.uri, portrait: portrait.name }] };
+    actions.push(make);
+  }
+  return actions;
 }
 
 module.exports = { addPortraitsCommand, planForDocument, dropProvider, provideAddPortraitsActions };

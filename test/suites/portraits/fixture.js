@@ -34,4 +34,10 @@ exports.prepare = root => {
   fs.writeFileSync(path.join(root, 'characters', 'Bare.dch'), BARE);
   // Dialogic's own test character (Tests/Resources/unit_test_character.dch): no portraits, plain "keys".
   fs.copyFileSync(path.join(__dirname, 'unit_test_character.dch'), path.join(root, 'characters', 'unit_test_character.dch'));
+  // Dialogic's Layered Portrait preset, where Dialogic keeps it.
+  const preset = path.join(root, 'addons', 'dialogic', 'Modules', 'LayeredPortrait');
+  fs.mkdirSync(preset, { recursive: true });
+  for (const file of ['layered_portrait.tscn', 'custom_layered_portrait.gd', 'layered_portrait.gd']) {
+    fs.copyFileSync(path.join(__dirname, 'dialogic_preset', file), path.join(preset, file));
+  }
 };

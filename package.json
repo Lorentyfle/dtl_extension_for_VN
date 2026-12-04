@@ -361,6 +361,10 @@
         "title": "DTL Reader: Add portraits..."
       },
       {
+        "command": "dtlReader.addLayeredPortrait",
+        "title": "DTL Reader: Add a layered portrait..."
+      },
+      {
         "command": "dtlReader.createSyntaxFile",
         "title": "DTL Reader: Create a dtl_syntax.json"
       },
@@ -405,6 +409,10 @@
         {
           "command": "dtlReader.addPortraits",
           "when": "editorLangId == dch"
+        },
+        {
+          "command": "dtlReader.addLayeredPortrait",
+          "when": "editorLangId == dch"
         }
       ],
       "editor/context": [
@@ -412,6 +420,11 @@
           "command": "dtlReader.addPortraits",
           "when": "editorLangId == dch",
           "group": "dtl@0"
+        },
+        {
+          "command": "dtlReader.addLayeredPortrait",
+          "when": "editorLangId == dch",
+          "group": "dtl@1"
         },
         {
           "command": "dtlReader.openTranslationView",

@@ -189,6 +189,7 @@ function activate(context) {
     vscode.languages.registerHoverProvider('dch', { provideHover: dch.provideDchHover }),
     // 2.8.0: add portraits from image / scene files (command, Shift+drop, lightbulb on "portraits").
     vscode.commands.registerCommand('dtlReader.addPortraits', options => require('./dch/add-portraits-command').addPortraitsCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
+    vscode.commands.registerCommand('dtlReader.addLayeredPortrait', options => require('./dch/layered-preset').addLayeredPortraitCommand(options && typeof options === 'object' && !(options instanceof vscode.Uri) ? options : {})),
     vscode.languages.registerDocumentDropEditProvider('dch', require('./dch/add-portraits-command').dropProvider),
     vscode.languages.registerCodeActionsProvider('dch', { provideCodeActions: (document, range) => require('./dch/add-portraits-command').provideAddPortraitsActions(document, range) }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite] }),
     vscode.languages.registerColorProvider('dch', { provideDocumentColors: colors.provideDchColors, provideColorPresentations: colors.provideDchColorPresentations }),
