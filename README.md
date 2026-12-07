@@ -4,10 +4,13 @@
 [![Installs](https://vsmarketplacebadges.dev/installs-short/lorentyfle.dtl-reader.svg)](https://marketplace.visualstudio.com/items?itemName=lorentyfle.dtl-reader)
 [![CI](https://github.com/Lorentyfle/dtl_extension_for_VN/actions/workflows/ci.yml/badge.svg)](https://github.com/Lorentyfle/dtl_extension_for_VN/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Changelog](https://img.shields.io/badge/changelog-what's%20new-informational.svg)](CHANGELOG.md)
 
 **VS Code language support for [Dialogic 2](https://github.com/dialogic-godot/dialogic): timelines (`.dtl`) and characters (`.dch`).**
 
 Write your Dialogic timelines outside the Godot editor with syntax highlighting, context-aware autocomplete, documentation on hover, error checking against your Godot project with quick fixes, navigation, an outline, a live preview of BBCode effects, tools to translate your story - and play any timeline in Godot, from its start or from the line you're on.
+
+**What's new:** every version's changes are in the [changelog](CHANGELOG.md), and each one's notes and `.vsix` are on the [releases page](https://github.com/Lorentyfle/dtl_extension_for_VN/releases).
 
 ![A short screen recording scrolling through a highlighted `.dtl` file, showing the DTL Dark theme in action.](https://raw.githubusercontent.com/Lorentyfle/dtl_extension_for_VN/main/assets/what_dtl_looks_like.gif)
 
