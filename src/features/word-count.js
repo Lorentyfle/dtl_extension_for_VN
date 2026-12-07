@@ -301,6 +301,7 @@ async function showWordCountDetails(start = {}) {
   const NARRATORS = '$(person) Characters counted as narration...';
   const TIMELINES = '$(checklist) Timelines counted in the whole game...';
   const UPDATE = '$(sync) Update translations...';
+  const UNSAVED = '$(warning) The workspace settings file has unsaved changes';
   const build = () => {
     const counts = countFor(chosen);
     const gameSize = gameTimelinePaths().length;
@@ -335,6 +336,10 @@ async function showWordCountDetails(start = {}) {
     const speakers = [...counts.bySpeaker].sort((a, b) => b[1] - a[1]);
     for (const [name, words] of speakers.slice(0, 8)) { row(`$(account) ${name}`, `${format(words)} words${narratorCharacters().has(name) ? ' (counted as narration)' : ''}`); }
     items.push({ label: 'Settings', kind: vscode.QuickPickItemKind.Separator });
+    // VS Code refuses to write the settings while their file has unsaved changes: said before a choice is lost.
+    if (unsavedSettingsDocument()) {
+      items.push({ label: UNSAVED, description: 'the choices below can\'t be saved until it is saved or reverted: pick to open it' });
+    }
     items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
     const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
     items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
@@ -376,6 +381,11 @@ async function showWordCountDetails(start = {}) {
     if (picked.label === TIMELINES) {
       await close();
       await pickGameTimelines();
+      return;
+    }
+    if (picked.label === UNSAVED) {
+      await close();
+      await vscode.window.showTextDocument(unsavedSettingsDocument() || settingsFileUri());
       return;
     }
     if (picked.label === UPDATE) {
@@ -482,9 +492,38 @@ async function saveSetting(key, value) {
     await vscode.workspace.getConfiguration('dtlReader').update(key, value, target);
     return true;
   } catch (error) {
-    vscode.window.showErrorMessage(`DTL Reader: your choice could not be saved in dtlReader.${key} (${error && error.message ? error.message : error}).`);
+    const reason = error && error.message ? error.message : String(error);
+    const unsaved = unsavedSettingsDocument();
+    const SAVE = 'Save settings.json and retry';
+    const OPEN = 'Open settings.json';
+    const buttons = unsaved ? [SAVE, OPEN] : settingsFileUri() ? [OPEN] : [];
+    // Not awaited: the buttons answer later (a test or a caller never waits on the person).
+    vscode.window.showErrorMessage(`DTL Reader: your choice could not be saved in dtlReader.${key} (${reason}).`, ...buttons).then(async answer => {
+      if (answer === SAVE) {
+        const document = unsavedSettingsDocument();
+        if (document && !(await document.save())) { vscode.window.showErrorMessage('DTL Reader: settings.json could not be saved (read-only?). Nothing was changed.'); return; }
+        await saveSetting(key, value); // says so again if it still fails
+        if (key === 'narratorCharacters') { updateWordCount(); }
+      } else if (answer === OPEN) {
+        await vscode.window.showTextDocument(unsavedSettingsDocument() || settingsFileUri());
+      }
+    });
     return false;
   }
+}
+
+/** The workspace settings file: a .code-workspace file, else the first folder's .vscode/settings.json (null: no folder open). */
+function settingsFileUri() {
+  if (vscode.workspace.workspaceFile && vscode.workspace.workspaceFile.scheme === 'file') { return vscode.workspace.workspaceFile; }
+  const folder = (vscode.workspace.workspaceFolders || [])[0];
+  return folder ? vscode.Uri.joinPath(folder.uri, '.vscode', 'settings.json') : null;
+}
+
+/** The workspace settings file, when it is open with unsaved changes (VS Code then refuses to write any setting). */
+function unsavedSettingsDocument() {
+  const uri = settingsFileUri();
+  if (!uri) { return null; }
+  return vscode.workspace.textDocuments.find(document => document.isDirty && document.uri.toString() === uri.toString()) || null;
 }
 
 /** For the tests only: the open menu, and how the last pick list ended. */
@@ -533,6 +572,7 @@ async function pickNarrators() {
 Object.assign(module.exports, {
   testHooks,
   saveSetting,
+  unsavedSettingsDocument,
   readingTime,
   showWordCountDetails,
   pickNarrators,

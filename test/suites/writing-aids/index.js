@@ -98,6 +98,31 @@ exports.run = suite(async () => {
   check('round trip: both are in the workspace settings file', onDisk.includes('"dtlReader.narratorCharacters"') && onDisk.includes(characterNames[0]) && onDisk.includes('res://timelines/writing.dtl'), onDisk.slice(0, 400));
   await config().update('narratorCharacters', undefined, vscode.ConfigurationTarget.Workspace);
   await config().update('wordCountTimelines', undefined, vscode.ConfigurationTarget.Workspace);
+  // An edited, unsaved settings file: the menu warns before any choice is lost, and a save says it failed.
+  const wordCountModule = src('features/word-count.js');
+  const settingsDocument = await vscode.workspace.openTextDocument(settingsFile);
+  const settingsEditor = await vscode.window.showTextDocument(settingsDocument, vscode.ViewColumn.Two);
+  await settingsEditor.edit(builder => builder.insert(new vscode.Position(0, 0), ' '));
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One); // the menu opens over a timeline
+  await sleep(300);
+  hooks.menu = null;
+  vscode.commands.executeCommand('dtlReader.wordCountDetails');
+  await waitFor(() => hooks.menu && hooks.menu.items.length > 0, 10000);
+  const warningRow = hooks.menu && hooks.menu.items.find(item => item.label.includes('unsaved changes'));
+  check('settings.json edited, not saved: the menu shows a warning row above the settings', !!warningRow && !!wordCountModule.unsavedSettingsDocument(), hooks.menu && hooks.menu.items.map(item => item.label));
+  await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+  const refused = await wordCountModule.saveSetting('narratorCharacters', [characterNames[0]]);
+  check('...and a choice made then is refused with an error message, not lost silently', refused === false, refused);
+  await settingsEditor.edit(builder => builder.delete(new vscode.Range(0, 0, 0, 1)));
+  if (settingsDocument.isDirty) { await settingsDocument.save(); }
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One);
+  await sleep(300);
+  hooks.menu = null;
+  vscode.commands.executeCommand('dtlReader.wordCountDetails');
+  await waitFor(() => hooks.menu && hooks.menu.items.length > 0, 10000);
+  check('saved again: no warning row', hooks.menu && !hooks.menu.items.some(item => item.label.includes('unsaved changes')), hooks.menu && hooks.menu.items.map(item => item.label));
+  await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+  await open(uri);
   if (process.platform !== 'win32') {
     // A settings file VS Code can't write (read-only, in a read-only folder): the choice isn't lost silently.
     const fs = require('fs');
