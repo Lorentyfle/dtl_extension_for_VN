@@ -1,6 +1,7 @@
 # Changelog
 ## [2.8.1]
-- **The word count menu's choices are kept:** a choice made in **Characters counted as narration...**, **Timelines counted in the whole game...** or **Selected .dtl...** could be lost (seen on Linux): the menu was still closing when the pick list opened, and closed it too, as if cancelled. The menu now closes completely before the pick list opens.
+- **The word count menu never loses a choice silently:** when VS Code couldn't save **Characters counted as narration...** or **Timelines counted in the whole game...** in the settings, the choice was dropped without a word. That happens when `.vscode/settings.json` has unsaved changes (open and edited, or left so by an earlier write that failed, a read-only file for example): VS Code then refuses every later write. An error message now says why, with VS Code's reason.
+- The menu also closes completely before a pick list opens (**Characters counted as narration...**, **Timelines counted in the whole game...**, **Selected .dtl...**), so a menu still closing can never close the pick list with it.
 - **The portrait preview shows the picture in a narrow panel:** beside a layered or custom portrait's side menu, a narrow preview left the picture 0 px wide (the menu's long node names made it wider than its 240 px), so nothing showed. The picture now keeps at least 120 px, the menu shrinks and scrolls, and below 480 px wide the menu goes under the picture. This also made the tests fail on GitHub's Windows runner (small screen).
 
 ## [2.8.0]

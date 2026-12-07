@@ -292,6 +292,7 @@ async function showWordCountDetails(start = {}) {
   };
   const quickPick = vscode.window.createQuickPick();
   quickPick.matchOnDescription = true;
+  testHooks.menu = quickPick;
   // Closed for real (hidden and disposed): only then may the next pick list
   // open. quickPick.hide() is sent to VS Code a moment later, so a list shown
   // at once was closed by it, and its choice lost (seen on Linux).
@@ -460,13 +461,34 @@ async function pickGameTimelines() {
   const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: counted.has(resPath) })), {
     canPickMany: true, matchOnDescription: true, title: 'Timelines counted in the whole game', placeHolder: 'Leave out tests, demos, mods...',
   });
+  testHooks.lastPick = { list: 'timelines', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return; }
   if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline for the whole game (nothing was changed).'); return; }
-  const config = vscode.workspace.getConfiguration('dtlReader');
   // All of them: saved as [] (a new timeline is then counted too).
   const value = picked.length === all.length ? [] : picked.map(item => item.resPath);
-  await config.update('wordCountTimelines', value, vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+  await saveSetting('wordCountTimelines', value);
 }
+
+/**
+ * Saves a dtlReader setting of the word count menu (the workspace's, else the
+ * user's). When VS Code can't write it (a read-only settings file, a settings
+ * file it can't read...), says so instead of losing the choice silently.
+ *
+ * @returns {Promise<boolean>} saved
+ */
+async function saveSetting(key, value) {
+  const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  try {
+    await vscode.workspace.getConfiguration('dtlReader').update(key, value, target);
+    return true;
+  } catch (error) {
+    vscode.window.showErrorMessage(`DTL Reader: your choice could not be saved in dtlReader.${key} (${error && error.message ? error.message : error}).`);
+    return false;
+  }
+}
+
+/** For the tests only: the open menu, and how the last pick list ended. */
+const testHooks = { menu: null, lastPick: null };
 
 /** The "Selected .dtl" choice, kept until VS Code closes (never saved in the settings). @type {string[]} */
 let lastSelected = [];
@@ -487,6 +509,7 @@ async function pickSelectedTimelines(document) {
   const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: ticked.has(resPath.toLowerCase()) })), {
     canPickMany: true, matchOnDescription: true, title: 'Timelines to count, just for now', placeHolder: 'Not saved: the whole game\'s list stays as it is',
   });
+  testHooks.lastPick = { list: 'selected', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return undefined; }
   if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline to count.'); return undefined; }
   lastSelected = picked.map(item => item.resPath);
@@ -502,13 +525,14 @@ async function pickNarrators() {
   const picked = await vscode.window.showQuickPick(names.map(name => ({ label: name, picked: current.has(name) })), {
     canPickMany: true, title: 'Characters whose lines count as narration', placeHolder: 'A narrator character, an inner voice...',
   });
+  testHooks.lastPick = { list: 'narrators', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return; }
-  const config = vscode.workspace.getConfiguration('dtlReader');
-  await config.update('narratorCharacters', picked.map(item => item.label), vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
-  updateWordCount();
+  if (await saveSetting('narratorCharacters', picked.map(item => item.label))) { updateWordCount(); }
 }
 
 Object.assign(module.exports, {
+  testHooks,
+  saveSetting,
   readingTime,
   showWordCountDetails,
   pickNarrators,
