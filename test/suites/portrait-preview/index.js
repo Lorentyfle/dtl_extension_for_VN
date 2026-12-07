@@ -209,6 +209,15 @@ exports.run = suite(async () => {
   drawn = internals.portraitPreviewDrawn();
   check('another character in front: the preview follows it (its layered default portrait, two layers drawn)', drawn.portrait === 'Layered' && drawn.draws.map(draw => draw.path).join(',') === 'Body,Faces/Neutral', drawn);
   check('...and both pictures take room on the page, unsquashed', drawn.onScreen === 2 && drawn.squashed === 0, { onScreen: drawn.onScreen, squashed: drawn.squashed });
+  // 2.8.1: a narrow preview (GitHub's small Windows screen) once left the picture 0 px wide beside the side menu.
+  await vscode.commands.executeCommand('workbench.action.focusSecondEditorGroup');
+  for (let i = 0; i < 25; i++) { await vscode.commands.executeCommand('workbench.action.decreaseViewWidth'); }
+  await waitFor(() => { const now = internals.portraitPreviewDrawn() || {}; return now !== drawn && now.stage && now.stage.w < drawn.stage.w; }, 5000);
+  const narrow = internals.portraitPreviewDrawn();
+  check('a narrow preview: the picture keeps room beside (or above) the side menu, both layers shown', narrow.stage.w >= 100 && narrow.stage.h >= 100 && narrow.onScreen === 2, { stage: narrow.stage, before: drawn.stage, onScreen: narrow.onScreen });
+  await vscode.commands.executeCommand('workbench.action.evenEditorWidths');
+  await vscode.window.showTextDocument(princess.document, vscode.ViewColumn.One);
+  await sleep(300);
   const atlasAt = princess.document.positionAt(princess.document.getText().indexOf('princess_face_atlas'));
   princess.selection = new vscode.Selection(atlasAt, atlasAt);
   await waitFor(() => (internals.portraitPreviewDrawn() || {}).portrait === 'Face atlas (approximate)');

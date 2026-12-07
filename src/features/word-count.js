@@ -292,9 +292,16 @@ async function showWordCountDetails(start = {}) {
   };
   const quickPick = vscode.window.createQuickPick();
   quickPick.matchOnDescription = true;
+  testHooks.menu = quickPick;
+  // Closed for real (hidden and disposed): only then may the next pick list
+  // open. quickPick.hide() is sent to VS Code a moment later, so a list shown
+  // at once was closed by it, and its choice lost (seen on Linux).
+  const hidden = new Promise(resolve => quickPick.onDidHide(() => { quickPick.dispose(); resolve(); }));
+  const close = async () => { quickPick.hide(); await hidden; };
   const NARRATORS = '$(person) Characters counted as narration...';
   const TIMELINES = '$(checklist) Timelines counted in the whole game...';
   const UPDATE = '$(sync) Update translations...';
+  const UNSAVED = '$(warning) The workspace settings file has unsaved changes';
   const build = () => {
     const counts = countFor(chosen);
     const gameSize = gameTimelinePaths().length;
@@ -329,6 +336,10 @@ async function showWordCountDetails(start = {}) {
     const speakers = [...counts.bySpeaker].sort((a, b) => b[1] - a[1]);
     for (const [name, words] of speakers.slice(0, 8)) { row(`$(account) ${name}`, `${format(words)} words${narratorCharacters().has(name) ? ' (counted as narration)' : ''}`); }
     items.push({ label: 'Settings', kind: vscode.QuickPickItemKind.Separator });
+    // VS Code refuses to write the settings while their file has unsaved changes: said before a choice is lost.
+    if (unsavedSettingsDocument()) {
+      items.push({ label: UNSAVED, description: 'the choices below can\'t be saved until it is saved or reverted: pick to open it' });
+    }
     items.push({ label: NARRATORS, description: [...narratorCharacters()].join(', ') || 'none' });
     const chosenTimelines = vscode.workspace.getConfiguration('dtlReader').get('wordCountTimelines', []) || [];
     items.push({ label: TIMELINES, description: chosenTimelines.length > 0 ? `${gameSize} chosen` : 'all of them' });
@@ -346,7 +357,7 @@ async function showWordCountDetails(start = {}) {
     if (picked.scope === 'selected') {
       // Always opens the pick list: the first time to choose, then to change the choice.
       const before = { scope, chosen, selected };
-      quickPick.hide();
+      await close();
       const paths = await pickSelectedTimelines(editor.document);
       if (!paths) { await showWordCountDetails(before); return; } // cancelled: back as it was
       await showWordCountDetails({ scope: 'selected', chosen, selected: { files: await readTimelines(paths) } });
@@ -363,23 +374,27 @@ async function showWordCountDetails(start = {}) {
       return;
     }
     if (picked.label === NARRATORS) {
-      quickPick.hide();
+      await close();
       await pickNarrators();
       return;
     }
     if (picked.label === TIMELINES) {
-      quickPick.hide();
+      await close();
       await pickGameTimelines();
       return;
     }
+    if (picked.label === UNSAVED) {
+      await close();
+      await vscode.window.showTextDocument(unsavedSettingsDocument() || settingsFileUri());
+      return;
+    }
     if (picked.label === UPDATE) {
-      quickPick.hide();
+      await close();
       await vscode.commands.executeCommand('dtlReader.updateTranslations');
       return;
     }
     build(); // a details row: nothing to do
   });
-  quickPick.onDidHide(() => quickPick.dispose());
   quickPick.show();
 }
 
@@ -456,13 +471,63 @@ async function pickGameTimelines() {
   const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: counted.has(resPath) })), {
     canPickMany: true, matchOnDescription: true, title: 'Timelines counted in the whole game', placeHolder: 'Leave out tests, demos, mods...',
   });
+  testHooks.lastPick = { list: 'timelines', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return; }
   if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline for the whole game (nothing was changed).'); return; }
-  const config = vscode.workspace.getConfiguration('dtlReader');
   // All of them: saved as [] (a new timeline is then counted too).
   const value = picked.length === all.length ? [] : picked.map(item => item.resPath);
-  await config.update('wordCountTimelines', value, vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+  await saveSetting('wordCountTimelines', value);
 }
+
+/**
+ * Saves a dtlReader setting of the word count menu (the workspace's, else the
+ * user's). When VS Code can't write it (a read-only settings file, a settings
+ * file it can't read...), says so instead of losing the choice silently.
+ *
+ * @returns {Promise<boolean>} saved
+ */
+async function saveSetting(key, value) {
+  const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  try {
+    await vscode.workspace.getConfiguration('dtlReader').update(key, value, target);
+    return true;
+  } catch (error) {
+    const reason = error && error.message ? error.message : String(error);
+    const unsaved = unsavedSettingsDocument();
+    const SAVE = 'Save settings.json and retry';
+    const OPEN = 'Open settings.json';
+    const buttons = unsaved ? [SAVE, OPEN] : settingsFileUri() ? [OPEN] : [];
+    // Not awaited: the buttons answer later (a test or a caller never waits on the person).
+    vscode.window.showErrorMessage(`DTL Reader: your choice could not be saved in dtlReader.${key} (${reason}).`, ...buttons).then(async answer => {
+      if (answer === SAVE) {
+        const document = unsavedSettingsDocument();
+        if (document && !(await document.save())) { vscode.window.showErrorMessage('DTL Reader: settings.json could not be saved (read-only?). Nothing was changed.'); return; }
+        await saveSetting(key, value); // says so again if it still fails
+        if (key === 'narratorCharacters') { updateWordCount(); }
+      } else if (answer === OPEN) {
+        await vscode.window.showTextDocument(unsavedSettingsDocument() || settingsFileUri());
+      }
+    });
+    return false;
+  }
+}
+
+/** The workspace settings file: a .code-workspace file, else the first folder's .vscode/settings.json (null: no folder open). */
+function settingsFileUri() {
+  if (vscode.workspace.workspaceFile && vscode.workspace.workspaceFile.scheme === 'file') { return vscode.workspace.workspaceFile; }
+  const folder = (vscode.workspace.workspaceFolders || [])[0];
+  return folder ? vscode.Uri.joinPath(folder.uri, '.vscode', 'settings.json') : null;
+}
+
+/** The workspace settings file, when it is open with unsaved changes (VS Code then refuses to write any setting). */
+function unsavedSettingsDocument() {
+  const uri = settingsFileUri();
+  if (!uri) { return null; }
+  return vscode.workspace.textDocuments.find(document => document.isDirty && document.uri.toString() === uri.toString()) || null;
+}
+
+/** For the tests only: the open menu, and how the last pick list ended. */
+const testHooks = { menu: null, lastPick: null };
 
 /** The "Selected .dtl" choice, kept until VS Code closes (never saved in the settings). @type {string[]} */
 let lastSelected = [];
@@ -483,6 +548,7 @@ async function pickSelectedTimelines(document) {
   const picked = await vscode.window.showQuickPick(all.map(resPath => ({ label: resPath.replace(/^res:\/\//, ''), resPath, picked: ticked.has(resPath.toLowerCase()) })), {
     canPickMany: true, matchOnDescription: true, title: 'Timelines to count, just for now', placeHolder: 'Not saved: the whole game\'s list stays as it is',
   });
+  testHooks.lastPick = { list: 'selected', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return undefined; }
   if (picked.length === 0) { vscode.window.showInformationMessage('DTL Reader: pick at least one timeline to count.'); return undefined; }
   lastSelected = picked.map(item => item.resPath);
@@ -498,13 +564,15 @@ async function pickNarrators() {
   const picked = await vscode.window.showQuickPick(names.map(name => ({ label: name, picked: current.has(name) })), {
     canPickMany: true, title: 'Characters whose lines count as narration', placeHolder: 'A narrator character, an inner voice...',
   });
+  testHooks.lastPick = { list: 'narrators', result: picked ? 'picked' : 'cancelled' };
   if (!picked) { return; }
-  const config = vscode.workspace.getConfiguration('dtlReader');
-  await config.update('narratorCharacters', picked.map(item => item.label), vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
-  updateWordCount();
+  if (await saveSetting('narratorCharacters', picked.map(item => item.label))) { updateWordCount(); }
 }
 
 Object.assign(module.exports, {
+  testHooks,
+  saveSetting,
+  unsavedSettingsDocument,
   readingTime,
   showWordCountDetails,
   pickNarrators,

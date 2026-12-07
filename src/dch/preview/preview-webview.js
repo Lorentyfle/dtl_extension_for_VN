@@ -222,7 +222,7 @@
     const onScreen = [...root.querySelectorAll('img')].filter(image => { const box = image.getBoundingClientRect(); return box.width > 0 && box.height > 0; }).length;
     // Pictures laid out smaller than the size given them (squashed by a page style: offsetWidth ignores the zoom).
     const squashed = [...root.querySelectorAll('img')].filter(image => image.offsetWidth + 1 < parseFloat(image.style.width) || image.offsetHeight + 1 < parseFloat(image.style.height)).length;
-    vscode.postMessage({ type: 'drawn', extraId: appliedExtraId, extra: ui.extra, onScreen, squashed, portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
+    vscode.postMessage({ type: 'drawn', extraId: appliedExtraId, extra: ui.extra, onScreen, squashed, stage: { w: stage.clientWidth, h: stage.clientHeight }, portrait: message && message.portrait, viewer: !!controls, controls: controls ? controls.map(control => control.id) : [], draws: drawn ? drawn.draws : [], rect: drawn ? drawn.rect : null, visible: drawn ? drawn.visible : {}, notes });
   }
 
   /** The scene's nodes, indented, each with a box to show or hide it here. */

@@ -1,7 +1,7 @@
 // 2.6.0: the word count, the comment markers, the bar styles.
 const vscode = require('vscode');
 const path = require('path');
-const { check, start, open, sleep, suite } = require('../../harness');
+const { check, start, open, sleep, waitFor, suite } = require('../../harness');
 
 exports.run = suite(async () => {
   const { at } = await start();
@@ -54,6 +54,94 @@ exports.run = suite(async () => {
   const found = markers.findMarkers(lines, markers.markerGroups());
   const words = group => (found.get(group) || []).map(range => lines[range.line].slice(range.start, range.end));
   check('markers: TODO and FIXME (warning), NOTE (notice); not TODOS or todo', JSON.stringify(words('warning')) === '["TODO","FIXME"]' && JSON.stringify(words('notice')) === '["NOTE"]' && words('critical').length === 0, { warning: words('warning'), notice: words('notice') });
+
+  // ---- 2.8.1: the menu's pick lists stay open (the closing menu once closed them too: choices lost, seen on Linux)
+  const hooks = src('features/word-count.js').testHooks;
+  const throughMenu = async (labelStart, list) => {
+    hooks.menu = null;
+    hooks.lastPick = null;
+    vscode.commands.executeCommand('dtlReader.wordCountDetails');
+    await waitFor(() => hooks.menu && hooks.menu.items.some(item => item.label.startsWith(labelStart)), 10000);
+    const menu = hooks.menu;
+    menu.activeItems = [menu.items.find(item => item.label.startsWith(labelStart))];
+    await sleep(300);
+    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem'); // Enter on the menu row
+    await sleep(1500); // the pick list is open now, unless the closing menu closed it
+    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem'); // Enter on the pick list
+    await waitFor(() => hooks.lastPick && hooks.lastPick.list === list, 5000);
+    const outcome = hooks.lastPick ? hooks.lastPick.result : 'no pick list';
+    await vscode.commands.executeCommand('workbench.action.closeQuickOpen'); // the menu shown again after "Selected .dtl"
+    await sleep(300);
+    return outcome;
+  };
+  for (const [labelStart, list] of [['$(person) Characters counted', 'narrators'], ['$(checklist) Timelines counted', 'timelines'], ['$(circle-outline) Selected .dtl', 'selected']]) {
+    for (let round = 1; round <= 3; round++) {
+      const outcome = await throughMenu(labelStart, list);
+      check(`word count menu > ${list} (try ${round}): the pick list stays open and its choice is taken`, outcome === 'picked', outcome);
+    }
+  }
+  // The round trip: what is saved is ticked again, and accepting it as it is keeps it (in the settings file too).
+  const characterNames = [...(src('state.js').cachedCharacterNames || [])];
+  check('the test room has characters to pick as narrators', characterNames.length > 0, characterNames);
+  const config = () => vscode.workspace.getConfiguration('dtlReader');
+  await config().update('narratorCharacters', [characterNames[0]], vscode.ConfigurationTarget.Workspace);
+  await config().update('wordCountTimelines', ['res://timelines/writing.dtl'], vscode.ConfigurationTarget.Workspace);
+  await sleep(500);
+  const narratorsOutcome = await throughMenu('$(person) Characters counted', 'narrators');
+  const timelinesOutcome = await throughMenu('$(checklist) Timelines counted', 'timelines');
+  await sleep(500);
+  const settingsFile = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, '.vscode', 'settings.json');
+  let onDisk = '';
+  try { onDisk = Buffer.from(await vscode.workspace.fs.readFile(settingsFile)).toString('utf8'); } catch (error) { onDisk = `unreadable: ${error.message}`; }
+  check('round trip: the saved narrator is ticked again and kept when accepted', narratorsOutcome === 'picked' && JSON.stringify(config().get('narratorCharacters')) === JSON.stringify([characterNames[0]]), { narratorsOutcome, now: config().get('narratorCharacters') });
+  check('round trip: the saved whole-game timeline is ticked again and kept when accepted', timelinesOutcome === 'picked' && JSON.stringify(config().get('wordCountTimelines')) === JSON.stringify(['res://timelines/writing.dtl']), { timelinesOutcome, now: config().get('wordCountTimelines') });
+  check('round trip: both are in the workspace settings file', onDisk.includes('"dtlReader.narratorCharacters"') && onDisk.includes(characterNames[0]) && onDisk.includes('res://timelines/writing.dtl'), onDisk.slice(0, 400));
+  await config().update('narratorCharacters', undefined, vscode.ConfigurationTarget.Workspace);
+  await config().update('wordCountTimelines', undefined, vscode.ConfigurationTarget.Workspace);
+  // An edited, unsaved settings file: the menu warns before any choice is lost, and a save says it failed.
+  const wordCountModule = src('features/word-count.js');
+  const settingsDocument = await vscode.workspace.openTextDocument(settingsFile);
+  const settingsEditor = await vscode.window.showTextDocument(settingsDocument, vscode.ViewColumn.Two);
+  await settingsEditor.edit(builder => builder.insert(new vscode.Position(0, 0), ' '));
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One); // the menu opens over a timeline
+  await sleep(300);
+  hooks.menu = null;
+  vscode.commands.executeCommand('dtlReader.wordCountDetails');
+  await waitFor(() => hooks.menu && hooks.menu.items.length > 0, 10000);
+  const warningRow = hooks.menu && hooks.menu.items.find(item => item.label.includes('unsaved changes'));
+  check('settings.json edited, not saved: the menu shows a warning row above the settings', !!warningRow && !!wordCountModule.unsavedSettingsDocument(), hooks.menu && hooks.menu.items.map(item => item.label));
+  await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+  const refused = await wordCountModule.saveSetting('narratorCharacters', [characterNames[0]]);
+  check('...and a choice made then is refused with an error message, not lost silently', refused === false, refused);
+  await settingsEditor.edit(builder => builder.delete(new vscode.Range(0, 0, 0, 1)));
+  if (settingsDocument.isDirty) { await settingsDocument.save(); }
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One);
+  await sleep(300);
+  hooks.menu = null;
+  vscode.commands.executeCommand('dtlReader.wordCountDetails');
+  await waitFor(() => hooks.menu && hooks.menu.items.length > 0, 10000);
+  check('saved again: no warning row', hooks.menu && !hooks.menu.items.some(item => item.label.includes('unsaved changes')), hooks.menu && hooks.menu.items.map(item => item.label));
+  await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+  await open(uri);
+  if (process.platform !== 'win32') {
+    // A settings file VS Code can't write (read-only, in a read-only folder): the choice isn't lost silently.
+    const fs = require('fs');
+    const settingsDir = path.dirname(settingsFile.fsPath);
+    fs.chmodSync(settingsFile.fsPath, 0o444);
+    fs.chmodSync(settingsDir, 0o555);
+    let saved = null;
+    try { saved = await src('features/word-count.js').saveSetting('narratorCharacters', [characterNames[0]]); } finally {
+      fs.chmodSync(settingsDir, 0o755);
+      fs.chmodSync(settingsFile.fsPath, 0o644);
+    }
+    check('a settings file VS Code cannot write: saving says it failed (an error message), not silently lost', saved === false, { saved, now: config().get('narratorCharacters') });
+    // VS Code then keeps the settings file as "unsaved changes", and refuses every later write (2.8.0 lost them all silently).
+    const again = await src('features/word-count.js').saveSetting('narratorCharacters', []);
+    check('...and the next choice too says it failed (VS Code: the settings file has unsaved changes), not silently lost', again === false, again);
+    const dirty = vscode.workspace.textDocuments.find(document => document.uri.fsPath === settingsFile.fsPath);
+    if (dirty && dirty.isDirty) { await dirty.save(); } // writable again: saved, then cleaned below
+    await config().update('narratorCharacters', undefined, vscode.ConfigurationTarget.Workspace);
+  }
 
   // ---- bar styles
   const tags = src('features/comment-tags.js');
