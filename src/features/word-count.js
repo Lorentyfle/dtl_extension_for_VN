@@ -292,6 +292,11 @@ async function showWordCountDetails(start = {}) {
   };
   const quickPick = vscode.window.createQuickPick();
   quickPick.matchOnDescription = true;
+  // Closed for real (hidden and disposed): only then may the next pick list
+  // open. quickPick.hide() is sent to VS Code a moment later, so a list shown
+  // at once was closed by it, and its choice lost (seen on Linux).
+  const hidden = new Promise(resolve => quickPick.onDidHide(() => { quickPick.dispose(); resolve(); }));
+  const close = async () => { quickPick.hide(); await hidden; };
   const NARRATORS = '$(person) Characters counted as narration...';
   const TIMELINES = '$(checklist) Timelines counted in the whole game...';
   const UPDATE = '$(sync) Update translations...';
@@ -346,7 +351,7 @@ async function showWordCountDetails(start = {}) {
     if (picked.scope === 'selected') {
       // Always opens the pick list: the first time to choose, then to change the choice.
       const before = { scope, chosen, selected };
-      quickPick.hide();
+      await close();
       const paths = await pickSelectedTimelines(editor.document);
       if (!paths) { await showWordCountDetails(before); return; } // cancelled: back as it was
       await showWordCountDetails({ scope: 'selected', chosen, selected: { files: await readTimelines(paths) } });
@@ -363,23 +368,22 @@ async function showWordCountDetails(start = {}) {
       return;
     }
     if (picked.label === NARRATORS) {
-      quickPick.hide();
+      await close();
       await pickNarrators();
       return;
     }
     if (picked.label === TIMELINES) {
-      quickPick.hide();
+      await close();
       await pickGameTimelines();
       return;
     }
     if (picked.label === UPDATE) {
-      quickPick.hide();
+      await close();
       await vscode.commands.executeCommand('dtlReader.updateTranslations');
       return;
     }
     build(); // a details row: nothing to do
   });
-  quickPick.onDidHide(() => quickPick.dispose());
   quickPick.show();
 }
 
