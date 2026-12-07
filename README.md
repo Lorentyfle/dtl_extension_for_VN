@@ -4,7 +4,6 @@
 [![Installs](https://vsmarketplacebadges.dev/installs-short/lorentyfle.dtl-reader.svg)](https://marketplace.visualstudio.com/items?itemName=lorentyfle.dtl-reader)
 [![CI](https://github.com/Lorentyfle/dtl_extension_for_VN/actions/workflows/ci.yml/badge.svg)](https://github.com/Lorentyfle/dtl_extension_for_VN/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Changelog](https://img.shields.io/badge/changelog-what's%20new-informational.svg)](CHANGELOG.md)
 
 **VS Code language support for [Dialogic 2](https://github.com/dialogic-godot/dialogic): timelines (`.dtl`) and characters (`.dch`).**
 
